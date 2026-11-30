@@ -791,18 +791,47 @@
     return { data: data, descOriginal: desc, valor: v, credito: credito, parcela: parcela, parcelas: parcelas, ignorar: IGNORAR.test(desc) };
   }
   /* texto (copiado do PDF/app ou extraído do PDF) → itens */
+  /* seções da fatura: só "atual" entra; parcelas das próximas faturas e pagamentos ficam de fora */
+  function secaoDaLinha(n) {
+    if (n.length > 70 || /\d{1,3} \d{2}$|\d \d{3} \d{2}\b/.test(n)) return null;   // cabeçalho é curto e não tem valor
+    if (/(proxima|proximas|futura|futuras) (fatura|faturas|parcela|parcelas)|compras parceladas proxim|parcelas a vencer|lancamentos futuros|demais faturas|parcelamentos (proxim|futur)/.test(n)) return 'futuro';
+    if (/^(pagamentos?( e creditos)?( efetuados| recebidos| realizados)?|creditos e pagamentos)\b/.test(n) && !/\d{1,2} \d{1,2}/.test(n)) return 'pagamento';
+    if (/^(lancamentos|lancamento|compras e saques|compras nacionais|compras internacionais|produtos e servicos|outros lancamentos|despesas|transacoes|movimentacoes|detalhamento)\b/.test(n) && !/(proxim|futur)/.test(n)) return 'atual';
+    return null;
+  }
   function lerExtratoTexto(texto, refFatura) {
     var re = new RegExp('(?:^|\\s)(' + RE_DATA + ')\\s+(.+?)\\s+(?:US\\$\\s?[\\d.,]+\\s+)?(' + RE_VALOR + ')(?=\\s+(?:' + RE_DATA + ')\\s|\\s*$)', 'gi');
-    var out = [];
-    String(texto || '').split(/\r?\n/).forEach(function (linha) {
-      linha = linha.replace(/\t/g, ' ').replace(/\u00a0/g, ' ').trim(); if (!linha) return;
+    var reTot = new RegExp('total (?:dos |de )?lancamentos atuais\\s*(?:r\\$)?\\s*(\\d{1,3}(?:\\.\\d{3})*,\\d{2})');
+    var linhas = String(texto || '').split(/\r?\n/).map(function (l) { return l.replace(/\t/g, ' ').replace(/\u00a0/g, ' ').replace(/\s+[A-Z=]$/, '').trim(); });
+    // se a fatura tem cabeçalhos de seção, o que vem antes do primeiro (resumo, boleto) não é compra
+    var temSecao = linhas.some(function (l) { return secaoDaLinha(normDesc(l)) === 'atual'; });
+    var out = [], secao = temSecao ? 'antes' : 'atual', fora = { futuro: [], pagamento: [], antes: [] }, total = null;
+    linhas.forEach(function (linha) {
+      if (!linha) return;
+      var n = normDesc(linha), nt = linha.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      var mt = reTot.exec(nt); if (mt && total == null) total = D.ler(mt[1]);
+      var sx = secaoDaLinha(n); if (sx) secao = sx;
       var m; re.lastIndex = 0;
       while ((m = re.exec(linha))) {
         var it = itemDoExtrato(m[1], m[2], m[3], refFatura);
-        if (it && it.descOriginal && !/^\d+$/.test(it.descOriginal)) out.push(it);
+        if (!it || !it.descOriginal || /^\d+$/.test(it.descOriginal)) continue;
+        if (secao !== 'atual') { fora[secao].push(it); continue; }
+        out.push(it);
       }
     });
+    out.futuras = fora.futuro; out.pagamentos = fora.pagamento; out.totalFatura = total;
+    marcarRepetidosNoArquivo(out);
     return out;
+  }
+  /* a mesma compra duas vezes no arquivo (mesma data, nome, valor e parcela) = possível duplicidade real.
+     Parcelas diferentes da mesma compra (1/2 e 2/2) não são duplicidade. */
+  function marcarRepetidosNoArquivo(itens) {
+    var vistos = {};
+    itens.forEach(function (it) {
+      var k = [it.data, normDesc(it.descOriginal), it.valor.toFixed(2), it.parcela || 0, it.parcelas || 0, it.credito ? 'c' : 'd'].join('|');
+      if (vistos[k]) { it.repetida = true; it.copia = true; vistos[k].repetida = true; } else vistos[k] = it;
+    });
+    return itens;
   }
   function lerExtratoOFX(texto, refFatura) {
     var out = [], blocos = String(texto).split(/<STMTTRN>/i).slice(1);
@@ -814,7 +843,7 @@
       var it = itemDoExtrato(R.fmtData(d), tag('MEMO') || tag('NAME'), D.fmt(Math.abs(v), true), refFatura, v > 0 ? -1 : 1);
       if (it) out.push(it);
     });
-    return out;
+    return marcarRepetidosNoArquivo(out);
   }
   function lerExtratoCSV(texto, refFatura) {
     var linhas = lerCSV(texto); if (linhas.length < 2) return [];
@@ -835,7 +864,7 @@
       var it = itemDoExtrato(dt, iDesc >= 0 ? l[iDesc] : '', num, refFatura, null, iP >= 0 ? l[iP] : null);
       if (it) out.push(it);
     });
-    return out;
+    return marcarRepetidosNoArquivo(out);
   }
   /* Marca as linhas do extrato que JÁ ESTÃO lançadas (não podem ser importadas de novo).
      Cada lançamento existente "casa" com no máximo uma linha (duas compras iguais no mesmo dia continuam valendo).
@@ -853,9 +882,10 @@
         var dif = Math.abs(+t.valor - it.valor), tol = it.parcelas && t.parcelas ? 0.10 : 0.009;
         if (dif > tol || !!t.estorno !== !!it.credito) continue;
         var mesmaFatura = !refFatura || t.faturaRef === refFatura;
-        if (regra === 1 && t.data === it.data && normDesc(t.descOriginal || t.descricao) === normDesc(it.descOriginal)) return t;
+        var mesmaParc = !(it.parcelas && t.parcelas) || (t.parcela === it.parcela && t.parcelas === it.parcelas);
+        if (regra === 1 && mesmaParc && t.data === it.data && normDesc(t.descOriginal || t.descricao) === normDesc(it.descOriginal)) return t;
         if (regra === 2 && it.parcelas && t.parcelas === it.parcelas && t.parcela === it.parcela && (mesmaFatura || t.semData)) return t;
-        if (regra === 3 && !t.semData && t.data === it.data) return t;
+        if (regra === 3 && mesmaParc && !t.semData && t.data === it.data) return t;
         if (regra === 4 && t.semData && mesmaFatura && (!it.parcelas || !t.parcelas || t.parcela === it.parcela)) return t;
         if (regra === 4 && t.estornoDe && it.credito && mesmaFatura) return t;
       }
@@ -977,7 +1007,7 @@
   }
 
   return {
-    lerExtratoTexto: lerExtratoTexto, lerExtratoOFX: lerExtratoOFX, lerExtratoCSV: lerExtratoCSV, marcarDuplicados: marcarDuplicados,
+    lerExtratoTexto: lerExtratoTexto, marcarRepetidosNoArquivo: marcarRepetidosNoArquivo, secaoDaLinha: secaoDaLinha, lerExtratoOFX: lerExtratoOFX, lerExtratoCSV: lerExtratoCSV, marcarDuplicados: marcarDuplicados,
     nomeBonito: nomeBonito, lerParcela: lerParcela, sugerirCategoria: sugerirCategoria, mesRef: mesRef, mesVenc: mesVenc, dividasPessoa: dividasPessoa, relatorioPessoa: relatorioPessoa, relatorioTexto: relatorioTexto, mesEmAndamento: mesEmAndamento, itemAcertado: itemAcertado, dataTxt: dataTxt, remapearPlanilha: remapearPlanilha, parcelasAdiantaveis: parcelasAdiantaveis, adiantarParcelas: adiantarParcelas, lancamentosDoExtrato: lancamentosDoExtrato, relacaoPessoa: relacaoPessoa, dataDoExtrato: dataDoExtrato,
     contestada: contestada, novoId: novoId, porId: porId, faturaDaCompra: faturaDaCompra, diasDaFatura: diasDaFatura, datasFatura: datasFatura,
     mudarDatasCartao: mudarDatasCartao, ehCartao: ehCartao, valorDespesa: valorDespesa, faturasDoCartao: faturasDoCartao,

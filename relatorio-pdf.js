@@ -19,7 +19,7 @@
     }).join('').trim();
   }
   function hex(cor, PDFLib) {
-    var n = parseInt(String(cor || '#0033a0').replace('#', ''), 16);
+    var n = parseInt(String(cor || '#8e3f1f').replace('#', ''), 16);
     if (isNaN(n)) n = 0x0033a0;
     return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
   }
@@ -33,8 +33,8 @@
         doc.setCreator('Minhas Finanças'); doc.setProducer('Minhas Finanças');
         return Promise.all([doc.embedFont(PDFLib.StandardFonts.Helvetica), doc.embedFont(PDFLib.StandardFonts.HelveticaBold)]).then(function (f) {
           var fonte = f[0], negrito = f[1];
-          var AZUL = rgb(0, 0.2, 0.627), AZUL2 = rgb(0.04, 0.31, 0.82), TEXTO = rgb(0.04, 0.12, 0.27), CINZA = rgb(0.38, 0.45, 0.57),
-            FUNDO = rgb(0.933, 0.953, 0.984), LINHA = rgb(0.88, 0.9, 0.94), VERDE = rgb(0.07, 0.53, 0.23), VERMELHO = rgb(0.83, 0.18, 0.18), BRANCO = rgb(1, 1, 1);
+          var AZUL = rgb(0.557, 0.247, 0.122), AZUL2 = rgb(0.659, 0.31, 0.165), TEXTO = rgb(0.169, 0.129, 0.106), CINZA = rgb(0.45, 0.4, 0.36),
+            FUNDO = rgb(0.96, 0.945, 0.92), LINHA = rgb(0.9, 0.87, 0.83), VERDE = rgb(0.07, 0.53, 0.23), VERMELHO = rgb(0.83, 0.18, 0.18), BRANCO = rgb(1, 1, 1);
           var W = 595.28, H = 841.89, M = 40, pag, y, paginas = [];
           function novaPagina() { pag = doc.addPage([W, H]); paginas.push(pag); y = H - M; }
           function largura(t, tam, fn) { return (fn || fonte).widthOfTextAtSize(limpo(t), tam); }
@@ -59,9 +59,9 @@
           retangulo(0, H - 128, W, 128, AZUL);
           pag.drawCircle({ x: W - 40, y: H - 10, size: 90, color: AZUL2, opacity: 0.55 });
           pag.drawCircle({ x: W - 120, y: H - 120, size: 46, color: AZUL2, opacity: 0.35 });
-          texto('EXTRATO DE COMPRAS NO CARTÃO', M, H - 48, 10, negrito, rgb(0.75, 0.83, 1));
+          texto('EXTRATO DE COMPRAS NO CARTÃO', M, H - 48, 10, negrito, rgb(1, 0.86, 0.78));
           texto(r.pessoa.nome, M, H - 80, 26, negrito, BRANCO);
-          texto((r.modo === 'anteriores' ? 'Valores em aberto antes da fatura de ' : 'Fatura de ') + R.fmtMes(r.mes) + (r.modo === 'atual' ? ' (só esta fatura)' : '') + (opcoes.de ? '  ·  enviado por ' + opcoes.de : ''), M, H - 104, 12, fonte, rgb(0.85, 0.9, 1));
+          texto((r.modo === 'anteriores' ? 'Valores em aberto antes da fatura de ' : 'Fatura de ') + R.fmtMes(r.mes) + (r.modo === 'atual' ? ' (só esta fatura)' : '') + (opcoes.de ? '  ·  enviado por ' + opcoes.de : ''), M, H - 104, 12, fonte, rgb(1, 0.92, 0.87));
           y = H - 128 - 22;
 
           // ---- resumo ----
@@ -93,7 +93,7 @@
             c.itens.forEach(function (i, n) {
               var temSub = i.dividido || i.obs || i.pago, h = temSub ? 30 : 20;
               espaco(h + 4);
-              if (n % 2 === 0) retangulo(M, y - h + 4, W - 2 * M, h, rgb(0.97, 0.98, 0.995), 4);
+              if (n % 2 === 0) retangulo(M, y - h + 4, W - 2 * M, h, rgb(0.985, 0.975, 0.96), 4);
               var base = y - 10;
               texto(i.data, cols.data, base, 9.5, fonte, CINZA);
               texto(cortar(i.descricao, cols.parc - cols.desc - 10, 10, negrito), cols.desc, base, 10, negrito, TEXTO);
