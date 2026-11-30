@@ -1084,9 +1084,10 @@
       ((est.config.pendencias || []).filter(function (x) { return x.pessoaId === id; }).length ? '<div class="rot" style="margin-top:14px">Valores que ficaram em aberto</div><ul class="lista">' + est.config.pendencias.filter(function (x) { return x.pessoaId === id; }).map(function (x) { return '<li class="clicavel" data-acao="pendencia-editar" data-id="' + id + '" data-pd="' + x.id + '"><span class="t"><b>Fatura de ' + R.fmtMes(x.mes) + '</b><span>' + esc(x.obs || 'ficou em aberto') + '</span></span><span class="v neg">' + moeda(x.valor) + '</span></li>'; }).join('') + '</ul>' : '') +
       '<div class="previa" style="margin-top:12px">' + (p.acertadoAte ? 'Faturas até <b>' + R.fmtMes(p.acertadoAte) + '</b> estão acertadas. ' : 'Nenhum mês marcado como acertado. ') + '<button class="link" data-acao="acertado-ate" data-id="' + id + '">Mudar</button></div>';
     var mesAt = R.mesDe(est.hoje), refs = Object.keys(g).filter(function (r) { return r <= mesAt; }).sort().reverse(), futs = Object.keys(g).filter(function (r) { return r > mesAt; }).sort();
-    function blocoMes(r) {
-      var parte = 0, aberto = 0; g[r].forEach(function (t) { C.partesDe(t).forEach(function (q) { if (q.pessoaId === id) { parte += q.valor; if (!C.itemAcertado(est, t, id)) aberto += q.valor; } }); });
-      return '<div class="rot" style="margin-top:16px;display:flex;justify-content:space-between;gap:8px"><span>Fatura de ' + R.fmtMes(r) + '</span><span>' + moedaTxt(parte) + (aberto > 0.009 && Math.abs(aberto - parte) > 0.009 ? ' · em aberto ' + moedaTxt(aberto) : (aberto <= 0.009 ? ' ✓' : '')) + '</span></div><ul class="lista">' + g[r].map(function (t) {
+    function blocoMes(r, lista) {
+      lista = lista || g[r];
+      var parte = 0, aberto = 0; lista.forEach(function (t) { C.partesDe(t).forEach(function (q) { if (q.pessoaId === id) { parte += q.valor; if (!C.itemAcertado(est, t, id)) aberto += q.valor; } }); });
+      return '<div class="rot" style="margin-top:16px;display:flex;justify-content:space-between;gap:8px"><span>Fatura de ' + R.fmtMes(r) + '</span><span>' + moedaTxt(parte) + (aberto > 0.009 && Math.abs(aberto - parte) > 0.009 ? ' · em aberto ' + moedaTxt(aberto) : (aberto <= 0.009 ? ' ✓' : '')) + '</span></div><ul class="lista">' + lista.map(function (t) {
         var q = 0; C.partesDe(t).forEach(function (x) { if (x.pessoaId === id) q += x.valor; });
         var ac = C.itemAcertado(est, t, id), porMes = !t.quitado && ac;
         var bt = emp ? '<button class="chip ' + (t.reembolsoPedido ? 'bom' : 'av') + '" data-acao="reemb-toggle" data-id="' + id + '" data-tx="' + t.id + '">' + (t.reembolsoPedido ? 'Pedido ✓' : 'Pedir') + '</button>' : '';
@@ -1099,7 +1100,17 @@
     var mesSel = ui.pesMes.mes;
     if (todosMeses.indexOf(mesSel) < 0) todosMeses.push(mesSel), todosMeses.sort().reverse();
     corpo += '<div class="campo" style="margin-top:16px"><label for="pes-mes">Fatura</label><select class="inp" id="pes-mes">' + todosMeses.map(function (r) { return '<option value="' + r + '"' + (r === mesSel ? ' selected' : '') + '>Fatura de ' + R.fmtMes(r) + '</option>'; }).join('') + '</select></div>';
-    corpo += g[mesSel] ? blocoMes(mesSel) : '<p class="mut">Nenhuma compra nesta fatura.</p>';
+    var busca = (ui.pesMes.busca || '').trim();
+    corpo += '<div class="busca" style="margin-bottom:8px">' + ICO.lupa + '<input class="inp" id="pes-busca" style="background:none;border:0;padding:0;height:38px" placeholder="Pesquisar compra (nome ou valor) em todas as faturas" value="' + esc(busca) + '"></div>';
+    if (busca) {
+      var nb = C.normDesc(busca), achou = 0;
+      todosMeses.forEach(function (r) {
+        var l = (g[r] || []).filter(function (t) { return C.normDesc((t.descricao || '') + ' ' + (t.descOriginal || '') + ' ' + (t.categoria || '')).indexOf(nb) >= 0 || D.fmt(t.valor, true).indexOf(busca.replace(/^R\$\s?/, '')) >= 0; });
+        if (l.length) { achou += l.length; corpo += blocoMes(r, l); }
+      });
+      if (!achou) corpo += '<p class="mut">Nenhuma compra encontrada.</p>';
+      else corpo += '<p class="mut" style="font-size:13px">Toque no nome da compra para editar ou excluir.</p>';
+    } else corpo += g[mesSel] ? blocoMes(mesSel) : '<p class="mut">Nenhuma compra nesta fatura.</p>';
     var pag = est.tx.filter(function (t) { return t.acerto && t.pessoaId === id && (t.mesFatura ? t.mesFatura === mesSel : R.mesDe(t.data) === mesSel); });
     if (pag.length) corpo += '<div class="rot" style="margin-top:16px">Pagamentos recebidos</div><ul class="lista">' + pag.map(linhaTx).join('') + '</ul>';
     var top = $('#janela .janela') && $('#janela .janela').getAttribute('data-pessoa') === id ? $('#janela .janela').scrollTop : 0;
@@ -1698,6 +1709,7 @@
       }
     });
     document.addEventListener('input', function (e) {
+      if (e.target.id === 'pes-busca' && ui.pesMes) { ui.pesMes.busca = e.target.value; var p3 = e.target.selectionStart; verPessoa(ui.pesMes.id); var b3 = $('#pes-busca'); if (b3) { b3.focus(); b3.setSelectionRange(p3, p3); } return; }
       if (e.target.id === 'busca') { ui.busca = e.target.value; var pos = e.target.selectionStart; render(); var b = $('#busca'); b.focus(); b.setSelectionRange(pos, pos); }
       if (e.target.id === 'busca-cartao') { ui.buscaCartao = e.target.value; var p2 = e.target.selectionStart; render(); var b2 = $('#busca-cartao'); b2.focus(); b2.setSelectionRange(p2, p2); }
     });
