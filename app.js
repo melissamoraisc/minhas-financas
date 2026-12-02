@@ -1281,18 +1281,20 @@
             // fatura em duas colunas (ex.: Itaú): lê a coluna da esquerda inteira e depois a da direita,
             // para não juntar na mesma linha uma compra da fatura atual com uma parcela das próximas faturas
             var larg = tc.larg || 600, corte = null, datasDir = [];
-            linhas.forEach(function (l) { l.itens.forEach(function (q) { if (q.x > larg * 0.4 && /^\d{2}\/\d{2}(\/\d{2,4})?$/.test(q.s.trim())) datasDir.push(q.x); }); });
+            linhas.forEach(function (l) { l.itens.forEach(function (q) { if (q.x > larg * 0.4 && /^\d{2}\/\d{2}(\/\d{2,4})?(\s|$)/.test(q.s.trim())) datasDir.push(q.x); }); });
             // a coluna da direita é onde muitas datas começam na mesma posição (ex.: 3 ou mais datas alinhadas)
             var grupos = {}; datasDir.forEach(function (x) { var k = Math.round(x / 6); grupos[k] = (grupos[k] || []).concat(x); });
             var maior = Object.keys(grupos).map(function (k) { return grupos[k]; }).sort(function (a, b) { return b.length - a.length; })[0];
             if (maior && maior.length >= 3) {
-              var temEsq = linhas.some(function (l) { return l.itens.some(function (q) { return q.x < larg * 0.3 && /^\d{2}\/\d{2}(\/\d{2,4})?$/.test(q.s.trim()); }); });
+              var temEsq = linhas.some(function (l) { return l.itens.some(function (q) { return q.x < larg * 0.3 && /^\d{2}\/\d{2}(\/\d{2,4})?(\s|$)/.test(q.s.trim()); }); });
               if (temEsq) corte = Math.min.apply(null, maior) - 4;
             }
             function montar(ls) { ls.sort(function (a, b) { return b.y - a.y; }); return ls.filter(function (l) { return l.itens.length; }).map(function (l) { return l.itens.sort(function (a, b) { return a.x - b.x; }).map(function (q) { return q.s.trim(); }).join(' '); }).join('\n'); }
             if (corte == null) return montar(linhas);
-            var esq = linhas.map(function (l) { return { y: l.y, itens: l.itens.filter(function (q) { return q.x < corte; }) }; });
-            var dir = linhas.map(function (l) { return { y: l.y, itens: l.itens.filter(function (q) { return q.x >= corte; }) }; });
+            // número solto logo antes da coluna da direita (ex.: Santander, "3" antes da data) é da direita
+            function daDireita(q) { return q.x >= corte || (q.x >= corte - 25 && /^\d{1,2}$/.test(q.s.trim())); }
+            var esq = linhas.map(function (l) { return { y: l.y, itens: l.itens.filter(function (q) { return !daDireita(q); }) }; });
+            var dir = linhas.map(function (l) { return { y: l.y, itens: l.itens.filter(daDireita) }; });
             return montar(esq) + '\n' + montar(dir);
           }).join('\n');
         });

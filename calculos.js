@@ -805,7 +805,7 @@
   function lerExtratoTexto(texto, refFatura) {
     var re = new RegExp('(?:^|\\s)(' + RE_DATA + ')\\s+(.+?)\\s+(?:US\\$\\s?[\\d.,]+\\s+)?(' + RE_VALOR + ')(?=\\s+(?:' + RE_DATA + ')\\s|\\s*$)', 'gi');
     var reTot = new RegExp('total (?:dos |de )?lancamentos atuais\\s*(?:r\\$)?\\s*(\\d{1,3}(?:\\.\\d{3})*,\\d{2})');
-    var reTot2 = /^(?:despesas do mes|total (?:da sua|desta|da) fatura)\s*(?:r\$)?\s*(\d{1,3}(?:\.\d{3})*,\d{2})/, totPri = 9;
+    var reTot2 = /^(?:despesas do mes|total (?:da sua|desta|da) fatura|(?:\(=\)\s*)?saldo desta fatura)\s*(?:r\$)?\s*(\d{1,3}(?:\.\d{3})*,\d{2})/, totPri = 9;
     var linhas = String(texto || '').split(/\r?\n/).map(function (l) { return l.replace(/\t/g, ' ').replace(/\u00a0/g, ' ').replace(/\s+[A-Z=]$/, '').trim(); });
     // faturas com uma coluna "-" antes do valor (ex.: Inter, "Beneficiário: -"): se a maioria das linhas tem " - R$", o "-" é coluna e não sinal
     var comTraco = linhas.filter(function (l) { return /\s-\s+R\$\s?\d/.test(l); }).length, comValor = linhas.filter(function (l) { return /R\$\s?\d/.test(l); }).length;
