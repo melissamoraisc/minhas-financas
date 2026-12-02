@@ -356,7 +356,8 @@
 
   /* ================= MÊS: indicadores, categorias ================= */
   /* compra contestada (não reconheço): fica de fora dos gastos e das dívidas, a não ser que o banco negue a contestação */
-  function contestada(t) { return !!(t.contestacao && t.contestacao.status !== 'negada'); }
+  // contestada fica fora das contas; se já veio o crédito do banco ligado a ela, a compra conta e o crédito desconta (não desconta duas vezes)
+  function contestada(t) { return !!(t.contestacao && t.contestacao.status !== 'negada' && !(t.contestacao.status === 'estornada' && t.contestacao.creditoId)); }
   function ehGastoReal(t) { return t.tipo === 'despesa' && !t.saldoInicial && !contestada(t); }
   function gastosDoMes(estado, mes) {
     /* cartão: pelo mês da fatura (mês em que você paga), como nas abas da planilha; Pix/dinheiro: pela data */
@@ -883,9 +884,12 @@
   function marcarDuplicados(itens, estado, cardId, refFatura) {
     var usados = {};
     var existentes = estado.tx.filter(function (t) { return t.cartaoId === cardId && t.tipo === 'despesa'; });
+    var vencImp = refFatura ? mesVenc(estado, cardId, refFatura) : null;
     function candidato(it, regra) {
       for (var i = 0; i < existentes.length; i++) {
         var t = existentes[i]; if (usados[t.id]) continue;
+        // compra travada: a parcela do banco desta fatura é ela, mesmo com número ou centavos diferentes, e ela não muda
+        if (regra === 0) { if (t.travada && !it.credito && vencImp && mesRef(t, estado) === vencImp && Math.abs(+t.valor - it.valor) <= 0.10 && (!it.parcelas || !t.parcelas || t.parcelas === it.parcelas)) return t; continue; }
         var dif = Math.abs(+t.valor - it.valor), tol = it.parcelas && t.parcelas ? 0.10 : 0.009;
         if (dif > tol || !!t.estorno !== !!it.credito) continue;
         var mesmaFatura = !refFatura || t.faturaRef === refFatura;
@@ -900,7 +904,7 @@
     }
     itens.forEach(function (it) { it.jaExiste = false; it.igual = null; });
     itens.casados = usados;
-    [1, 2, 3, 4].forEach(function (regra) {
+    [0, 1, 2, 3, 4].forEach(function (regra) {
       itens.forEach(function (it) {
         if (it.jaExiste) return;
         var t = candidato(it, regra);
@@ -962,6 +966,7 @@
     if (!estado || !it.parcelas || it.parcela < 1 || it.credito) return null;
     var venc = mesVenc(estado, card.id, refFatura), ant = R.addMes(venc, -1), prox = R.addMes(venc, 1), grupos = {};
     estado.tx.forEach(function (x) { if (x.cartaoId === card.id && x.tipo === 'despesa' && x.grupo && x.parcelas === it.parcelas && !x.estorno && !usadas[x.grupo]) (grupos[x.grupo] = grupos[x.grupo] || []).push(x); });
+    Object.keys(grupos).forEach(function (g) { if (grupos[g].some(function (x) { return x.travada; })) delete grupos[g]; });
     var series = Object.keys(grupos).map(function (g) { return grupos[g]; }).filter(function (l) {
       if (l.some(function (x) { return mesRef(x, estado) === venc; })) return false;   // já tem este mês
       return l.some(function (x) { var m = mesRef(x, estado); return (m === ant && x.parcela === it.parcela - 1) || (m === prox && x.parcela === it.parcela + 1); });

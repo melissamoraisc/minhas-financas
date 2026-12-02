@@ -1268,7 +1268,7 @@
   function calcularSobrando() {
     var cas = imp.itens.casados || {}, ant = {};
     (imp.sobrando || []).forEach(function (x) { ant[x.id] = x.remover; });
-    imp.sobrando = est.tx.filter(function (t) { return t.cartaoId === imp.cardId && t.faturaRef === imp.ref && t.tipo === 'despesa' && !cas[t.id]; })
+    imp.sobrando = est.tx.filter(function (t) { return t.cartaoId === imp.cardId && t.faturaRef === imp.ref && t.tipo === 'despesa' && !cas[t.id] && !t.travada; })
       .map(function (t) { return { id: t.id, remover: ant[t.id] != null ? ant[t.id] : true }; });
   }
   /* conferência: parcelas das próximas faturas e pagamentos que ficaram de fora + soma × total impresso na fatura */
