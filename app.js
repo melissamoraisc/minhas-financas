@@ -1158,7 +1158,7 @@
         return '<li>' + bt + '<span class="t clicavel" data-acao="editar" data-id="' + t.id + '"><b>' + esc(t.descricao || t.categoria) + (t.parcelas ? ' ' + t.parcela + '/' + t.parcelas : '') + '</b><span>' + C.dataTxt(t) + ' · ' + (t.cartaoId ? esc((card(t.cartaoId) || {}).nome) : FORMAS[t.forma]) + (t.divisao ? ' · dividido' : '') + (t.obs ? ' · ' + esc(t.obs) : '') + '</span></span><span class="v ' + (q < 0 ? 'pos' : (ac ? 'mut' : '')) + '">' + moeda(q) + '</span></li>';
       }).join('') + '</ul>';
     }
-    var todosMeses = Object.keys(g).sort().reverse(), padrao = C.mesEmAndamento(est);
+    var todosMeses = Object.keys(g).sort().reverse(), padrao = mesPendente();
     if (!ui.pesMes || ui.pesMes.id !== id) ui.pesMes = { id: id, mes: g[padrao] ? padrao : (refs[0] || todosMeses[0] || padrao) };
     var mesSel = ui.pesMes.mes;
     if (todosMeses.indexOf(mesSel) < 0) todosMeses.push(mesSel), todosMeses.sort().reverse();
@@ -1238,6 +1238,28 @@
     var fr = new FileReader();
     fr.onload = function () { processarTextoFatura(fr.result, nome.endsWith('.ofx') ? 'ofx' : (nome.endsWith('.csv') ? 'csv' : 'texto')); };
     fr.readAsText(file, 'utf-8');
+  }
+  /* PDF → uma imagem só (páginas uma embaixo da outra), para mandar ou salvar nas fotos */
+  function pdfParaImagem(bytes) {
+    return import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs').then(function (pdfjs) {
+      pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+      return pdfjs.getDocument({ data: bytes.slice ? bytes.slice(0) : bytes }).promise.then(function (doc) {
+        var pags = []; for (var i = 1; i <= doc.numPages; i++) pags.push(doc.getPage(i));
+        return Promise.all(pags).then(function (lista) {
+          var esc = 2, canvases = [];
+          return lista.reduce(function (p, pg) { return p.then(function () {
+            var vp = pg.getViewport({ scale: esc }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+            var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+            canvases.push(c); return pg.render({ canvasContext: ctx, viewport: vp }).promise;
+          }); }, Promise.resolve()).then(function () {
+            var w = Math.max.apply(null, canvases.map(function (c) { return c.width; })), h = canvases.reduce(function (a, c) { return a + c.height; }, 0);
+            var out = document.createElement('canvas'); out.width = w; out.height = h; var o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, w, h);
+            var y = 0; canvases.forEach(function (c) { o.drawImage(c, 0, y); y += c.height; });
+            return new Promise(function (res, rej) { out.toBlob(function (bl) { bl ? res(bl) : rej(new Error('Não foi possível gerar a imagem')); }, 'image/jpeg', 0.9); });
+          });
+        });
+      });
+    });
   }
   /* lê o texto de um PDF, montando as linhas pela posição (pdf.js fica na pasta vendor) */
   function lerPDF(file) {
@@ -1416,14 +1438,14 @@
 
   /* --------- relação de gastos de uma pessoa (escolhe a fatura; inclui o que ficou em aberto; texto e PDF) --------- */
   function abrirRelacao(id) {
-    var p = C.porId(est.config.pessoas, id), refs = {}, atual = C.mesEmAndamento(est);
+    var p = C.porId(est.config.pessoas, id), refs = {}, atual = mesPendente();
     refs[atual] = 1;
     est.tx.forEach(function (t) { if (t.tipo === 'despesa' && C.envolvePessoa(t, id)) refs[C.mesRef(t, est)] = 1; });
     var lista = Object.keys(refs).sort().reverse(), estado = { mes: atual, modo: 'tudo' };
     var j = abrirJanela('Extrato · ' + p.nome, '<div><div class="campo"><label>Fatura</label><select class="inp" id="rl-f">' + lista.map(function (r) { return '<option value="' + r + '"' + (r === atual ? ' selected' : '') + '>' + R.fmtMes(r) + (r === atual ? ' (próxima a pagar)' : '') + '</option>'; }).join('') + '</select></div>' +
       '<div class="campo"><span class="rot">O que mostrar</span><div class="seg largo" role="group" id="rl-modo"><button data-m="tudo" aria-pressed="true">Tudo</button><button data-m="atual" aria-pressed="false">Só esta fatura</button><button data-m="anteriores" aria-pressed="false">Só o de antes</button></div></div></div>' +
       '<div id="rl-prev"></div>',
-      '<button class="btn sec" id="rl-c">Copiar texto</button><span class="espaco"></span><button class="btn neu" data-acao="fechar">Fechar</button><button class="btn pri" id="rl-pdf">Gerar PDF</button>', true);
+      '<button class="btn sec" id="rl-c">Copiar texto</button><span class="espaco"></span><button class="btn neu" data-acao="fechar">Fechar</button><button class="btn sec" id="rl-img">Baixar imagem</button><button class="btn pri" id="rl-pdf">Gerar PDF</button>', true);
     function rel() { return C.relatorioPessoa(est, id, estado.mes, estado.modo); }
     function desenhar() {
       var r = rel(), h = '<div class="bloco" style="background:var(--surface-2);box-shadow:none;padding:16px;margin-bottom:12px"><div class="mut" style="font-size:12.5px;font-weight:600">TOTAL A PAGAR</div><div class="grande">' + moeda(r.total) + '</div>' +
@@ -1446,6 +1468,18 @@
       var txt = C.relatorioTexto(rel()), ok = function () { toast('Texto copiado'); };
       var falhou = function () { var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast('Não consegui copiar'); } ta.remove(); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, falhou); else falhou();
+    };
+    $('#rl-img', j).onclick = function () {
+      var b = this; b.disabled = true; b.textContent = 'Gerando…';
+      var prefs = est.config.prefs || {};
+      var nome = 'Extrato ' + p.nome + ' - ' + (estado.modo === 'anteriores' ? 'em aberto antes de ' : 'fatura ') + R.nomeMes(estado.mes) + ' ' + estado.mes.slice(0, 4) + '.jpg';
+      window.RelatorioPDF.gerar(rel(), { de: prefs.meuNome, pix: prefs.pix }).then(pdfParaImagem).then(function (blob) {
+        var arq = typeof File === 'function' ? new File([blob], nome, { type: 'image/jpeg' }) : null;
+        // no celular abre o "Compartilhar" (dá para salvar nas Fotos ou mandar no WhatsApp); no computador baixa o arquivo
+        if (arq && navigator.canShare && navigator.canShare({ files: [arq] }) && /iphone|ipad|android/i.test(navigator.userAgent)) return navigator.share({ files: [arq], title: nome }).catch(function (e) { if (!(e && e.name === 'AbortError')) return baixar(nome, blob, 'image/jpeg'); });
+        return baixar(nome, blob, 'image/jpeg');
+      }).then(function () { toast('Imagem pronta ✓'); }, function (e) { toast(e && e.message ? e.message : 'Não foi possível gerar a imagem'); })
+        .then(function () { b.disabled = false; b.textContent = 'Baixar imagem'; });
     };
     $('#rl-pdf', j).onclick = function () {
       var b = this; b.disabled = true; b.textContent = 'Gerando…';
