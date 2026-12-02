@@ -555,14 +555,15 @@
       '<div class="linha-flex" style="margin-top:14px"><button class="btn pri" data-acao="importar">Importar fatura</button><button class="btn neu" data-acao="novo" data-tipo="despesa" data-forma="cartao">+ Compra no cartão</button><button class="btn neu" data-acao="novo-cartao">+ Novo cartão</button></div></section>';
     h += blocoContestacoes();
     h += blocoSemDono();
-    // quem usou
+    // quem usou: fica no fim e fechado; o foco da tela são os cartões
+    var hPes = '';
     if (est.config.pessoas.length) {
       var dev = C.devedores(est);
-      h += '<section class="bloco c12 com-ilus">' + ilus('pessoas') + '<h2>Responsáveis pelas compras</h2><p class="sub">Saldo de cada pessoa nos cartões</p><ul class="lista">' + dev.map(function (p) {
+      hPes += '<section class="bloco c12"><details class="recolher"' + (ui.pesCartoes ? ' open' : '') + ' data-mem="pesCartoes"><summary aria-expanded="' + !!ui.pesCartoes + '"><span class="rot">Responsáveis pelas compras (' + dev.length + ')</span><span class="seta">' + ICO.seta + '</span></summary><p class="sub" style="margin-top:4px">Saldo de cada pessoa nos cartões</p><ul class="lista">' + dev.map(function (p) {
         return '<li class="clicavel" data-acao="ver-pessoa" data-id="' + p.id + '">' + avatar(p) + '<span class="t"><b>' + esc(p.nome) + '</b><span>' + (p.futuro > 0.009 ? 'Próximas faturas: ' + moedaTxt(p.futuro) : 'Sem parcelas futuras') + '</span></span><span class="v ' + (p.deve > 0.009 ? 'neg' : 'pos') + '">' + (p.deve > 0.009 ? 'deve ' : '') + moeda(p.deve) + '</span></li>';
-      }).join('') + '</ul></section>';
+      }).join('') + '</ul></details></section>';
     } else {
-      h += '<section class="bloco c12"><div class="linha-flex"><span style="flex:1"><b>Outras pessoas usam seus cartões?</b><br><span class="mut" style="font-size:14px">Cadastre-as para saber quanto cada uma te deve.</span></span><button class="btn sec" data-acao="nova-pessoa">+ Pessoa</button></div></section>';
+      hPes += '<section class="bloco c12"><div class="linha-flex"><span style="flex:1"><b>Outras pessoas usam seus cartões?</b><br><span class="mut" style="font-size:14px">Cadastre-as para saber quanto cada uma te deve.</span></span><button class="btn sec" data-acao="nova-pessoa">+ Pessoa</button></div></section>';
     }
     // ordenar e busca
     var ord = ui.ordCartoes || 'nome';
@@ -600,6 +601,7 @@
         (c.conferir ? '<div class="previa" style="margin-top:10px">Confira o dia do fechamento, do vencimento e o limite deste cartão em "Editar".</div>' : '') +
         '<div class="linha-flex" style="margin-top:12px"><button class="btn peq pri" data-acao="importar" data-id="' + c.id + '">Importar fatura</button><button class="btn peq sec" data-acao="novo" data-tipo="despesa" data-forma="cartao" data-cartao="' + c.id + '">+ Compra</button><button class="btn peq neu" data-acao="editar-cartao" data-id="' + c.id + '">Editar</button><button class="btn peq neu" data-acao="dever-cartao" data-id="' + c.id + '">Quanto já devo</button></div></section>';
     });
+    h += hPes;
     return h + '</div>';
   }
 
@@ -1749,7 +1751,7 @@
       if (e.target.id === 'busca') { ui.busca = e.target.value; var pos = e.target.selectionStart; render(); var b = $('#busca'); b.focus(); b.setSelectionRange(pos, pos); }
       if (e.target.id === 'busca-cartao') { ui.buscaCartao = e.target.value; var p2 = e.target.selectionStart; render(); var b2 = $('#busca-cartao'); b2.focus(); b2.setSelectionRange(p2, p2); }
     });
-    document.addEventListener('toggle', function (e) { var s = e.target.querySelector && e.target.querySelector('summary'); if (s) s.setAttribute('aria-expanded', e.target.open); }, true);
+    document.addEventListener('toggle', function (e) { var s = e.target.querySelector && e.target.querySelector('summary'); if (s) s.setAttribute('aria-expanded', e.target.open); var m = e.target.getAttribute && e.target.getAttribute('data-mem'); if (m) ui[m] = e.target.open; }, true);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { fecharJanela(); var m = $('#menu-mais'); if (m) m.remove(); } });
     if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { aplicarTema(); render(); });
   }
