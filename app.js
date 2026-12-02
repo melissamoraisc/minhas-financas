@@ -229,6 +229,15 @@
     k = k || { nome: nome || 'Outros', cor: '#9aa5b8' };
     return { nome: k.nome, cor: k.cor, ico: '<span style="color:' + k.cor + ';font-weight:700">' + esc((k.nome || '?').charAt(0).toUpperCase()) + '</span>' };
   }
+  /* fatura que aparece ao abrir: a mais antiga ainda não paga que vence a partir deste mês; sem nenhuma, a do mês que vem */
+  function mesPendente() {
+    var hoje = est.hoje, atual = R.mesDe(hoje), melhor = null;
+    est.config.cards.forEach(function (c) {
+      var fs = C.faturasDoCartao(est, c.id), aberta = C.faturaDaCompra(c, hoje);
+      Object.keys(fs).forEach(function (r) { var f = fs[r], m = f.vencimento.slice(0, 7); if (r <= aberta && C.precisaPagar(f) && m >= atual && (!melhor || m < melhor)) melhor = m; });
+    });
+    return melhor || C.mesEmAndamento(est);
+  }
   function ativas() { return est.config.pessoas.filter(function (p) { return !p.arquivada; }); }
   function card(id) { return C.porId(est.config.cards, id); }
   function pessoa(id) { return id && id !== 'eu' ? C.porId(est.config.pessoas, id) : { id: 'eu', nome: 'Eu', cor: '#a84f2a' }; }
@@ -284,7 +293,8 @@
     $$('[data-aba]').forEach(function (b) { if (b.getAttribute('data-aba') === ui.aba) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     var titulo = (ABAS.filter(function (a) { return a[0] === ui.aba; })[0] || [])[1];
     $('#titulo').textContent = titulo;
-    var prox = C.mesEmAndamento(est);
+    if (!ui.mesEscolhido) ui.mes = mesPendente();   // até a pessoa trocar o mês, mostra a fatura pendente
+    var prox = mesPendente();
     $('#mes-txt').textContent = window.innerWidth <= 480 ? 'Fatura ' + R.nomeMes(ui.mes, true) + '/' + ui.mes.slice(0, 4) : 'Fatura de ' + R.fmtMes(ui.mes);
     $('#btn-prox').setAttribute('aria-pressed', ui.mes === prox);
     $('#mesnav').classList.toggle('oculto', ui.aba === 'ajustes' || ui.aba === 'caixinhas' || ui.aba === 'devendo');
@@ -1541,9 +1551,9 @@
   function ir(aba) { ui.aba = aba; window.scrollTo(0, 0); render(); }
   var acoes = {
     aba: function (el) { ir(el.getAttribute('data-aba')); },
-    'mes-ant': function () { ui.mes = R.addMes(ui.mes, -1); render(); },
-    'mes-prox': function () { ui.mes = R.addMes(ui.mes, 1); render(); },
-    'mes-hoje': function () { ui.mes = C.mesEmAndamento(est); render(); },
+    'mes-ant': function () { ui.mes = R.addMes(ui.mes, -1); ui.mesEscolhido = true; render(); },
+    'mes-prox': function () { ui.mes = R.addMes(ui.mes, 1); ui.mesEscolhido = true; render(); },
+    'mes-hoje': function () { ui.mesEscolhido = false; render(); },
     olho: function () { ui.ocultar = !ui.ocultar; render(); },
     tema: function (el) { var v = el && el.getAttribute('data-v'); if (!v) { v = document.documentElement.getAttribute('data-tema') === 'escuro' ? 'claro' : 'escuro'; } est.config.prefs.tema = v; aplicarTema(); salvar(); render(); },
     alertas: verAlertas, mais: function (el) { menuMais(el); },
