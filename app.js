@@ -544,10 +544,12 @@
     var cards = est.config.cards.slice(), hoje = est.hoje, totPagar = 0, lim = 0, usado = 0, prox = null;
     cards.forEach(function (c) {
       var fs = C.faturasDoCartao(est, c.id);
-      Object.keys(fs).forEach(function (r) { var f = fs[r]; if (C.precisaPagar(f) && r <= C.faturaDaCompra(c, hoje)) { totPagar += f.total; if (!prox || f.vencimento < prox.f.vencimento) prox = { f: f, c: c }; } });
+      // de cada cartão, só a fatura pendente mais antiga (a do mês seguinte não soma junto)
+      var r1 = Object.keys(fs).filter(function (r) { return C.precisaPagar(fs[r]) && r <= C.faturaDaCompra(c, hoje); }).sort()[0];
+      if (r1) { var f = fs[r1]; totPagar += f.total; if (!prox || f.vencimento < prox.f.vencimento) prox = { f: f, c: c }; }
       lim += +c.limite || 0; usado += C.limiteUsado(est, c.id, hoje);
     });
-    var h = '<div class="grade"><section class="bloco c12 com-ilus">' + ilus('cartao') + '<h2>Todos os cartões</h2><p class="sub">Faturas fechadas e abertas que ainda não foram pagas</p>' +
+    var h = '<div class="grade"><section class="bloco c12 com-ilus">' + ilus('cartao') + '<h2>Todos os cartões</h2><p class="sub">Próxima fatura a pagar de cada cartão</p>' +
       '<div class="grande">' + moeda(totPagar) + '</div>' + (prox ? '<p class="mut" style="margin:4px 0 0">Próxima: ' + esc(prox.c.nome) + ' · ' + moedaTxt(prox.f.total) + ' · vence ' + R.fmtDiaMes(prox.f.vencimento) + '</p>' : '') +
       (lim ? '<div class="barra" style="margin:14px 0 6px"><span style="width:' + Math.min(100, usado / lim * 100).toFixed(1) + '%"></span></div><div class="linha-flex mut" style="font-size:13px"><span>Usado ' + moeda(usado) + '</span><span class="espaco"></span><span>Disponível ' + moeda(lim - usado) + ' de ' + moeda(lim) + '</span></div>' : '') +
       '<div class="linha-flex" style="margin-top:14px"><button class="btn pri" data-acao="importar">Importar fatura</button><button class="btn neu" data-acao="novo" data-tipo="despesa" data-forma="cartao">+ Compra no cartão</button><button class="btn neu" data-acao="novo-cartao">+ Novo cartão</button></div></section>';
@@ -566,9 +568,11 @@
     var ord = ui.ordCartoes || 'nome';
     var dados = cards.map(function (c) {
       var fs = C.faturasDoCartao(est, c.id), aberta = C.faturaDaCompra(c, hoje), pagar = 0;
-      Object.keys(fs).forEach(function (r) { if (C.precisaPagar(fs[r]) && r <= aberta) pagar += fs[r].total; });
+      // "A pagar" = só a fatura pendente mais antiga (a próxima a vencer); as seguintes não somam
+      var pend = Object.keys(fs).filter(function (r) { return C.precisaPagar(fs[r]) && r <= aberta; }).sort()[0];
+      if (pend) pagar = fs[pend].total;
       var f = C.fatura(est, c.id, aberta);
-      return { c: c, pagar: pagar, usado: C.limiteUsado(est, c.id, hoje), aberta: f };
+      return { c: c, pagar: pagar, pagarVenc: pend ? fs[pend].vencimento : null, usado: C.limiteUsado(est, c.id, hoje), aberta: f };
     });
     var ords = { nome: function (a, b) { return a.c.nome.localeCompare(b.c.nome); }, pagar: function (a, b) { return b.pagar - a.pagar; }, venc: function (a, b) { return a.aberta.vencimento < b.aberta.vencimento ? -1 : 1; }, fech: function (a, b) { return a.aberta.fechamento < b.aberta.fechamento ? -1 : 1; }, limite: function (a, b) { return (+b.c.limite || 0) - (+a.c.limite || 0); }, usado: function (a, b) { return b.usado - a.usado; }, disp: function (a, b) { return ((+b.c.limite || 0) - b.usado) - ((+a.c.limite || 0) - a.usado); }, pct: function (a, b) { return (b.usado / (+b.c.limite || 1)) - (a.usado / (+a.c.limite || 1)); } };
     dados.sort(ords[ord] || ords.nome);
@@ -586,7 +590,7 @@
       for (var i = 0; i <= 2; i++) refs[R.addMes(aberta, i)] = 1;
       var lst = Object.keys(refs).sort(), outras = Object.keys(fs).filter(function (r) { return !refs[r]; }).sort();
       h += '<section class="bloco c6"><div class="linha-flex" style="align-items:flex-start;flex-wrap:nowrap">' + ccHtml(c, '', 'width:132px;padding:10px 12px;border-radius:12px;font-size:11px') +
-        '<div style="flex:1;min-width:0"><h2>' + esc(c.nome) + '</h2><p class="sub" style="margin:0">Fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento + '</p><div class="mut" style="font-size:13px;margin-top:8px">A pagar</div><div class="medio">' + moeda(d.pagar) + '</div></div></div>' +
+        '<div style="flex:1;min-width:0"><h2>' + esc(c.nome) + '</h2><p class="sub" style="margin:0">Fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento + '</p><div class="mut" style="font-size:13px;margin-top:8px">A pagar' + (d.pagarVenc ? ' · vence ' + R.fmtData(d.pagarVenc).slice(0, 5) : '') + '</div><div class="medio">' + moeda(d.pagar) + '</div></div></div>' +
         (c.limite ? '<div class="barra" style="margin:14px 0 6px"><span style="width:' + Math.min(100, d.usado / c.limite * 100).toFixed(1) + '%;background:' + (c.cor || 'var(--brand-2)') + '"></span></div><div class="linha-flex mut" style="font-size:13px"><span>Usado ' + moeda(d.usado) + '</span><span class="espaco"></span><span>Livre ' + moeda(c.limite - d.usado) + '</span></div>' : '') +
         '<div style="margin-top:10px">' + lst.map(function (r) {
           var f = fs[r] || C.fatura(est, c.id, r), st = C.statusFatura(est, f, hoje);
@@ -804,12 +808,12 @@
       (f.divSel || []).forEach(function (id) { if (!todas.some(function (p) { return p.id === id; })) todas.push(pessoa(id)); });
       corpo += '<div class="campo"><span class="rot">Responsável pela compra</span><div class="seg largo" role="group" style="margin-bottom:8px"><button data-f="dividir" data-v="" aria-pressed="' + !f.dividir + '">Uma pessoa</button><button data-f="dividir" data-v="1" aria-pressed="' + !!f.dividir + '">Dividir</button></div>';
       if (!f.dividir) {
-        corpo += '<div class="chips">' + todas.map(function (p) { return '<button class="opc" data-f="pessoaId" data-v="' + p.id + '" aria-pressed="' + (f.pessoaId === p.id) + '">' + avatar(p, 1) + esc(p.nome) + '</button>'; }).join('') + '</div>';
+        corpo += '<div class="chips">' + todas.map(function (p) { return '<button class="opc" data-f="pessoaId" data-v="' + p.id + '" aria-pressed="' + (f.pessoaId === p.id) + '">' + avatar(p, 1) + esc(p.nome) + '</button>'; }).join('') + '<button class="opc" data-acao="pes-rapida" data-ctx="form">+ Nova pessoa</button>' + '</div>';
         var pe = pessoa(f.pessoaId); if (pe && pe.tipo === 'empresa') corpo += '<div class="previa" style="margin-top:8px">Compra da empresa: o app vai te lembrar de <b>pedir o reembolso</b>.</div>';
       } else {
         var sel = f.divSel || [];
         corpo += '<div class="divisao">' + ((est.config.grupos || []).length ? '<div class="chips" style="margin-bottom:8px">' + est.config.grupos.map(function (g) { return '<button class="opc" data-acao="div-grupo" data-id="' + g.id + '">' + esc(g.nome) + '</button>'; }).join('') + '</div>' : '') +
-          '<div class="rot" style="margin-bottom:6px">Toque em quem participa</div><div class="chips">' + todas.map(function (p) { return '<button class="opc" data-acao="div-toggle" data-id="' + p.id + '" aria-pressed="' + (sel.indexOf(p.id) >= 0) + '">' + avatar(p, 1) + esc(p.nome) + '</button>'; }).join('') + '</div>' +
+          '<div class="rot" style="margin-bottom:6px">Toque em quem participa</div><div class="chips">' + todas.map(function (p) { return '<button class="opc" data-acao="div-toggle" data-id="' + p.id + '" aria-pressed="' + (sel.indexOf(p.id) >= 0) + '">' + avatar(p, 1) + esc(p.nome) + '</button>'; }).join('') + '<button class="opc" data-acao="pes-rapida" data-ctx="div">+ Nova pessoa</button>' + '</div>' +
           '<label class="alternar" style="margin-top:6px">Valores diferentes para cada um<input type="checkbox" data-fc="divManual" ' + (f.divManual ? 'checked' : '') + '></label>';
         if (f.divManual) corpo += todas.filter(function (p) { return sel.indexOf(p.id) >= 0; }).map(function (p) { var d = f.divisao.filter(function (x) { return x.pessoaId === p.id; })[0]; return '<div class="lin">' + avatar(p, 1) + '<span>' + esc(p.nome) + '</span><input class="inp" inputmode="decimal" placeholder="0,00" data-div="' + p.id + '" value="' + esc(d ? d.valor : '') + '"></div>'; }).join('');
         corpo += '<div class="dica-campo" id="div-dica"></div></div>';
@@ -1296,8 +1300,8 @@
       '<div class="medio" style="margin:4px 0">' + (t.estorno ? '−' : '') + moeda(t.valor) + '</div>' + (t.descOriginal ? '<div class="mut" style="font-size:13px">Na fatura: ' + esc(t.descOriginal) + '</div>' : '') + '</div>' +
       '<div class="campo"><label for="sep-nome">Nome da compra (pode mudar)</label><input class="inp" id="sep-nome" value="' + esc(t.descricao) + '"></div>' +
       '<div class="campo"><span class="rot">Categoria' + (t.importado && !t.planilha && !t.triado ? ' <span class="chip az">sugerida · troque se estiver errada</span>' : '') + '</span><select class="inp" id="sep-cat">' + est.config.cats.map(function (k) { return '<option' + (k.nome === t.categoria ? ' selected' : '') + '>' + esc(k.nome) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="rot" style="margin-bottom:6px">Responsável (ao tocar, avança para a próxima)</div><div class="chips">' + todas.map(function (p) { return '<button class="opc" data-acao="sep-pessoa" data-id="' + p.id + '" aria-pressed="' + (t.triado && atual === p.id) + '">' + avatar(p, 1) + esc(p.nome) + '</button>'; }).join('') + '</div>' +
-      ((est.config.grupos || []).length ? '<div class="rot" style="margin:12px 0 6px">Dividir igualmente</div><div class="chips">' + est.config.grupos.map(function (g) { return '<button class="opc" data-acao="sep-grupo" data-id="' + g.id + '">' + esc(g.nome) + ' (' + g.membros.length + ')</button>'; }).join('') + '<button class="opc" data-acao="sep-dividir">Outra divisão</button></div>' : '') +
+      '<div class="rot" style="margin-bottom:6px">Responsável (ao tocar, avança para a próxima)</div><div class="chips">' + todas.map(function (p) { return '<button class="opc" data-acao="sep-pessoa" data-id="' + p.id + '" aria-pressed="' + (t.triado && atual === p.id) + '">' + avatar(p, 1) + esc(p.nome) + '</button>'; }).join('') + '<button class="opc" data-acao="pes-rapida" data-ctx="sep">+ Nova pessoa</button>' + '</div>' +
+      '<div class="rot" style="margin:12px 0 6px">Dividir</div><div class="chips">' + (est.config.grupos || []).map(function (g) { return '<button class="opc" data-acao="sep-grupo" data-id="' + g.id + '">' + esc(g.nome) + ' (' + g.membros.length + ')</button>'; }).join('') + '<button class="opc" data-acao="sep-dividir">' + ((est.config.grupos || []).length ? 'Outra divisão' : 'Dividir entre pessoas') + '</button></div>' +
       '<div class="chips" style="margin-top:12px"><button class="opc" data-acao="sep-contestar" style="background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)">Contestar compra</button><button class="opc" data-acao="sep-excluir" style="background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)">Excluir</button></div>' + (t.contestacao ? '<div class="previa" style="margin-top:10px">Contestada em ' + R.fmtData(t.contestacao.data) + ' · ' + ST_CONT[t.contestacao.status][0] + '</div>' : '') +
       (t.divisao ? '<div class="previa" style="margin-top:10px">Dividida: ' + esc(C.descreverPessoas(est, t)) + '</div>' : '');
     var rod = '<button class="btn neu" data-acao="sep-ant"' + (sep.i ? '' : ' disabled') + '>‹ Anterior</button><span class="espaco"></span><button class="btn neu" data-acao="fechar">Fechar</button><button class="btn sec" data-acao="sep-prox">' + (sep.i < sep.ids.length - 1 ? 'Pular ›' : 'Concluir') + '</button>';
@@ -1559,6 +1563,23 @@
     'recebi-pessoa': function (el) { abrirRecebi(el.getAttribute('data-id')); },
     'pendencia-nova': function (el) { abrirPendencia(el.getAttribute('data-id')); },
     'pendencia-editar': function (el) { abrirPendencia(el.getAttribute('data-id'), el.getAttribute('data-pd')); },
+    'pes-rapida': function (el) {
+      var ctx = el.getAttribute('data-ctx'), caixa = document.createElement('span');
+      caixa.className = 'chips'; caixa.style.cssText = 'width:100%;margin-top:6px;flex-wrap:nowrap';
+      caixa.innerHTML = '<input class="inp" id="np-nome" placeholder="Nome da pessoa" style="flex:1;min-width:0"><button class="btn pri" data-acao="pes-rapida-ok" data-ctx="' + ctx + '">Adicionar</button>';
+      el.replaceWith(caixa); $('#np-nome').focus();
+      $('#np-nome').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); acoes['pes-rapida-ok']($('[data-acao="pes-rapida-ok"]')); } };
+    },
+    'pes-rapida-ok': function (el) {
+      var ctx = el.getAttribute('data-ctx'), n = ($('#np-nome') || {}).value; n = (n || '').trim(); if (!n) return toast('Digite o nome');
+      var ja = est.config.pessoas.filter(function (p) { return C.normDesc(p.nome) === C.normDesc(n); })[0];
+      var p = ja || { id: C.novoId(), nome: n, cor: CORES_PESSOA[est.config.pessoas.length % CORES_PESSOA.length] };
+      if (ja) delete ja.arquivada; else est.config.pessoas.push(p);
+      if (ctx === 'sep') { var t = C.porId(est.tx, sep.ids[sep.i]); sepGuardarNome(t); delete t.divisao; t.pessoaId = p.id; t.triado = true; toast(p.nome + ' adicionada'); sepAvancar(); return; }
+      lerCampos();
+      if (ctx === 'div') { form.divSel = form.divSel || []; if (form.divSel.indexOf(p.id) < 0) form.divSel.push(p.id); } else form.pessoaId = p.id;
+      salvar(); toast(p.nome + ' adicionada'); desenharForm();
+    },
     'div-toggle': function (el) { lerCampos(); var id = el.getAttribute('data-id'), sel = form.divSel || (form.divSel = []), i = sel.indexOf(id); if (i >= 0) sel.splice(i, 1); else sel.push(id); desenharForm(); },
     'div-grupo': function (el) { lerCampos(); var g = C.porId(est.config.grupos, el.getAttribute('data-id')); form.divSel = g.membros.slice(); desenharForm(); },
     importar: function (el) { var m = $('#menu-mais'); if (m) m.remove(); abrirImportar(el.getAttribute('data-id')); },
