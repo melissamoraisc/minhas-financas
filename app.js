@@ -1049,7 +1049,22 @@
     var corpo = '<div class="linha-flex" style="align-items:flex-end"><div><div class="mut" style="font-size:13px">' + esc(c.nome) + ' · ' + chipStatus(st) + '</div><div class="grande">' + moeda(f.total) + '</div></div></div>' +
       '<p class="mut" style="margin:6px 0 0;font-size:14px">Fecha ' + R.fmtData(f.fechamento) + ' · vence ' + R.fmtData(f.vencimento) + (f.adiada ? ' (' + R.DIAS[R.diaSemana(f.vencimento)] + ') · pagar até ' + R.fmtData(f.pagarAte) : '') + (f.pagamento ? ' · paga em ' + R.fmtData(f.pagamento.data) : '') + '</p>';
     var ks = Object.keys(pp).filter(function (k) { return Math.abs(pp[k]) > .009; });
-    if (ks.length && (ks.length > 1 || ks[0] !== 'eu')) corpo += '<div class="rot" style="margin-top:14px">Quanto é de cada pessoa</div><ul class="lista">' + ks.map(function (k) { var p = pessoa(k) || { nome: '?', cor: '#999' }; return '<li>' + avatar(p) + '<span class="t"><b>' + esc(p.nome) + '</b></span><span class="v">' + moeda(pp[k]) + '</span></li>'; }).join('') + '</ul>';
+    if (ks.length && (ks.length > 1 || ks[0] !== 'eu')) {
+      var aberto = ui.fatPes && ui.fatPes.card === cardId && ui.fatPes.ref === ref ? ui.fatPes.k : null;
+      var opcoes = [{ id: 'eu', nome: 'Eu' }].concat(ativas());
+      corpo += '<div class="rot" style="margin-top:14px">Quanto é de cada pessoa <span class="mut" style="font-weight:400">· toque para ver as compras</span></div><ul class="lista">' + ks.map(function (k) {
+        var p = pessoa(k) || { nome: k === 'eu' ? 'Eu' : '?', cor: '#999' };
+        var h = '<li class="clicavel" data-acao="fat-pes" data-card="' + cardId + '" data-ref="' + ref + '" data-k="' + k + '">' + avatar(p) + '<span class="t"><b>' + esc(p.nome) + '</b></span><span class="v">' + moeda(pp[k]) + '</span><span class="seta" style="margin-left:6px;transform:rotate(' + (aberto === k ? 180 : 0) + 'deg)">' + ICO.seta + '</span></li>';
+        if (aberto !== k) return h;
+        var dele = f.itens.filter(function (t) { return t.divisao ? t.divisao.some(function (d) { return (d.pessoaId || 'eu') === k; }) : (t.pessoaId || 'eu') === k; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; });
+        return h + '<li style="display:block;padding:4px 0 10px 12px"><ul class="lista">' + dele.map(function (t) {
+          var parte = t.divisao ? t.divisao.filter(function (d) { return (d.pessoaId || 'eu') === k; }).reduce(function (a, d) { return a + d.valor; }, 0) : t.valor;
+          var troca = t.divisao ? '<button class="btn peq neu" data-acao="editar" data-id="' + t.id + '">Dividida · editar</button>'
+            : '<select class="inp" style="width:auto;height:34px;padding:0 8px" data-troca="' + t.id + '" aria-label="Trocar a pessoa">' + opcoes.map(function (o) { return '<option value="' + o.id + '"' + (o.id === k ? ' selected' : '') + '>' + esc(o.nome) + '</option>'; }).join('') + '</select>';
+          return '<li style="flex-wrap:wrap;gap:6px"><span class="t clicavel" data-acao="editar" data-id="' + t.id + '"><b>' + esc(t.descricao || t.categoria) + '</b><span>' + C.dataTxt(t) + (t.parcelas ? ' · ' + t.parcela + '/' + t.parcelas : '') + '</span></span><span class="v">' + (t.estorno ? '−' : '') + moeda(parte) + '</span>' + troca + '</li>';
+        }).join('') + '</ul></li>';
+      }).join('') + '</ul>';
+    }
     corpo += '<div class="rot" style="margin-top:14px">Compras (' + f.itens.length + ')</div><ul class="lista">' + (f.itens.length ? f.itens.slice().sort(function (a, b) { return a.data < b.data ? -1 : 1; }).map(linhaTx).join('') : '<li class="mut">Nenhuma compra</li>') + '</ul>';
     var rod = '<button class="btn sec" data-acao="separar-fatura" data-id="' + cardId + '" data-ref="' + ref + '"' + (f.itens.length ? '' : ' disabled') + '>Classificar compras</button><span class="espaco"></span><button class="btn neu" data-acao="fechar">Fechar</button>' + (f.pagamento ? '<button class="btn sec" data-acao="desfazer-pag" data-id="' + cardId + '" data-ref="' + ref + '">Desfazer pagamento</button>' : (f.total > 0 ? '<button class="btn pri" data-acao="pagar-fatura" data-id="' + cardId + '" data-ref="' + ref + '">Marcar como paga</button>' : ''));
     abrirJanela('Fatura de ' + R.fmtMes(mv(cardId, ref)), corpo, rod, true);
@@ -1565,6 +1580,7 @@
     'novo-cartao': function () { var m = $('#menu-mais'); if (m) m.remove(); abrirCartao(); },
     'editar-cartao': function (el) { abrirCartao(el.getAttribute('data-id')); },
     'sel-cartao': function (el) { if (ui.aba === 'painel') { ui.cardSel = el.getAttribute('data-id'); render(); } else abrirCartao(el.getAttribute('data-id')); },
+    'fat-pes': function (el) { var c = el.getAttribute('data-card'), r = el.getAttribute('data-ref'), k = el.getAttribute('data-k'); ui.fatPes = ui.fatPes && ui.fatPes.card === c && ui.fatPes.ref === r && ui.fatPes.k === k ? null : { card: c, ref: r, k: k }; verFatura(c, r); },
     'ver-fatura': function (el) { verFatura(el.getAttribute('data-id'), el.getAttribute('data-ref')); },
     'pagar-fatura': function (el) { pagarFatura(el.getAttribute('data-id'), el.getAttribute('data-ref')); },
     'desfazer-pag': function (el) { delete est.config.fatPagas[el.getAttribute('data-id') + '|' + el.getAttribute('data-ref')]; salvar(); fecharJanela(); render(); toast('Pagamento desfeito'); },
@@ -1738,6 +1754,11 @@
       }
       if (t.matches('[data-cor-cat]')) { est.config[t.getAttribute('data-cor-cat')][+t.getAttribute('data-i')].cor = t.value; salvar(); ui.ajAberto = 'cats'; render(); return; }
       if (t.id === 'imp-arq' && t.files[0]) { imp.ref = $('#imp-ref').value; lerArquivoFatura(t.files[0]); return; }
+      if (t.getAttribute && t.getAttribute('data-troca')) {
+        var tx = C.porId(est.tx, t.getAttribute('data-troca')), novo = t.value;
+        if (tx) { delete tx.divisao; if (novo === 'eu') delete tx.pessoaId; else tx.pessoaId = novo; tx.triado = true; propagarParcelas(tx); salvar(); toast('Agora é de ' + (novo === 'eu' ? 'você' : C.nomePessoa(est, novo)) + (tx.grupo ? ' (todas as parcelas)' : '')); if (ui.fatPes) verFatura(ui.fatPes.card, ui.fatPes.ref); render(); }
+        return;
+      }
       if (t.id === 'pes-mes' && ui.pesMes) { ui.pesMes.mes = t.value; verPessoa(ui.pesMes.id); return; }
       if (t.id === 'imp-ref') { imp.ref = t.value; if (imp.itens) { C.marcarDuplicados(imp.itens, est, imp.cardId, imp.ref); imp.itens.forEach(function (x) { if (x.jaExiste) x.marcado = false; }); imp.sobrando = null; calcularSobrando(); desenharImportar(); } return; }
       if (t.id === 'imp-fechada') { imp.fechada = t.checked; var tp0 = $('#janela .janela').scrollTop; desenharImportar(); $('#janela .janela').scrollTop = tp0; return; }
