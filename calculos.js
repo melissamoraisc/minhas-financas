@@ -787,6 +787,8 @@
       });
       data = melhor;
     }
+    if (/\s*\+$/.test(desc)) { neg = true; desc = desc.replace(/\s*\+$/, '').trim(); }
+    desc = desc.replace(/\s+-$/, '').trim();
     var credito = neg || CREDITO.test(desc);
     return { data: data, descOriginal: desc, valor: v, credito: credito, parcela: parcela, parcelas: parcelas, ignorar: IGNORAR.test(desc) };
   }
@@ -802,19 +804,24 @@
   function lerExtratoTexto(texto, refFatura) {
     var re = new RegExp('(?:^|\\s)(' + RE_DATA + ')\\s+(.+?)\\s+(?:US\\$\\s?[\\d.,]+\\s+)?(' + RE_VALOR + ')(?=\\s+(?:' + RE_DATA + ')\\s|\\s*$)', 'gi');
     var reTot = new RegExp('total (?:dos |de )?lancamentos atuais\\s*(?:r\\$)?\\s*(\\d{1,3}(?:\\.\\d{3})*,\\d{2})');
+    var reTot2 = /^(?:despesas do mes|total (?:da sua|desta|da) fatura)\s*(?:r\$)?\s*(\d{1,3}(?:\.\d{3})*,\d{2})/, totPri = 9;
     var linhas = String(texto || '').split(/\r?\n/).map(function (l) { return l.replace(/\t/g, ' ').replace(/\u00a0/g, ' ').replace(/\s+[A-Z=]$/, '').trim(); });
+    // faturas com uma coluna "-" antes do valor (ex.: Inter, "Beneficiário: -"): se a maioria das linhas tem " - R$", o "-" é coluna e não sinal
+    var comTraco = linhas.filter(function (l) { return /\s-\s+R\$\s?\d/.test(l); }).length, comValor = linhas.filter(function (l) { return /R\$\s?\d/.test(l); }).length;
+    if (comTraco >= 5 && comTraco > comValor * 0.5) linhas = linhas.map(function (l) { return l.replace(/\s-\s+(\+?\s?R\$)/g, ' $1').replace(/\s\+\s+R\$/g, ' + R$'); });
     // se a fatura tem cabeçalhos de seção, o que vem antes do primeiro (resumo, boleto) não é compra
     var temSecao = linhas.some(function (l) { return secaoDaLinha(normDesc(l)) === 'atual'; });
     var out = [], secao = temSecao ? 'antes' : 'atual', fora = { futuro: [], pagamento: [], antes: [] }, total = null;
     linhas.forEach(function (linha) {
       if (!linha) return;
       var n = normDesc(linha), nt = linha.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      var mt = reTot.exec(nt); if (mt && total == null) total = D.ler(mt[1]);
+      var mt = reTot.exec(nt); if (mt && totPri > 1) { total = D.ler(mt[1]); totPri = 1; }
+      if (totPri > 2) { var mt2 = reTot2.exec(nt); if (mt2) { total = D.ler(mt2[1]); totPri = 2; } }
       var sx = secaoDaLinha(n); if (sx) secao = sx;
       var m; re.lastIndex = 0;
       while ((m = re.exec(linha))) {
         var it = itemDoExtrato(m[1], m[2], m[3], refFatura);
-        if (!it || !it.descOriginal || /^\d+$/.test(it.descOriginal)) continue;
+        if (!it || !it.descOriginal || /^\d+$/.test(it.descOriginal) || !/[a-z0-9]/i.test(it.descOriginal.replace(/R\$/gi, ''))) continue;
         if (secao !== 'atual') { fora[secao].push(it); continue; }
         out.push(it);
       }

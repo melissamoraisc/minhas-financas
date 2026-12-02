@@ -1227,7 +1227,7 @@
     }
     if (!itens.length) return toast('Não encontrei compras. Confira se cada linha tem data, nome e valor.');
     C.marcarDuplicados(itens, est, imp.cardId, imp.ref);
-    itens.forEach(function (x) { x.marcado = !x.ignorar && !x.jaExiste && !x.copia; });
+    itens.forEach(function (x) { x.marcado = !x.ignorar && !x.jaExiste; });
     imp.itens = itens;
     var fx = C.fatura(est, imp.cardId, imp.ref);
     imp.fechada = est.hoje >= fx.fechamento;  // fatura fechada: confere tudo
@@ -1246,7 +1246,7 @@
     if (f.length) h += '<br>Ficaram de fora <b>' + f.length + '</b> parcela(s) das próximas faturas (' + D.fmt(D.soma(f.map(function (x) { return x.valor; }))) + '): elas já são lançadas pelo app no mês certo.';
     if (p.length) h += '<br>Ficaram de fora <b>' + p.length + '</b> pagamento(s) da fatura anterior.';
     var rep = imp.itens.filter(function (x) { return x.repetida; }).length;
-    if (rep) h += '<br><span class="neg">Atenção: ' + rep + ' linha(s) aparecem repetidas no arquivo (mesma data, nome, valor e parcela). Confira antes de importar.</span>';
+    if (rep) h += '<br><span class="neg">Atenção: ' + rep + ' linha(s) aparecem repetidas no arquivo (mesma data, nome, valor e parcela). Normalmente são compras iguais de verdade; desmarque só se tiver certeza de que é duplicada.</span>';
     if (imp.itens.totalFatura != null) {
       var soma = 0; imp.itens.forEach(function (x) { if (!x.ignorar) soma += x.credito ? -x.valor : x.valor; });
       var dif = D.arred(soma - imp.itens.totalFatura);
@@ -1298,7 +1298,7 @@
       '<div class="campo"><span class="rot">Categoria' + (t.importado && !t.planilha && !t.triado ? ' <span class="chip az">sugerida · troque se estiver errada</span>' : '') + '</span><select class="inp" id="sep-cat">' + est.config.cats.map(function (k) { return '<option' + (k.nome === t.categoria ? ' selected' : '') + '>' + esc(k.nome) + '</option>'; }).join('') + '</select></div>' +
       '<div class="rot" style="margin-bottom:6px">Responsável (ao tocar, avança para a próxima)</div><div class="chips">' + todas.map(function (p) { return '<button class="opc" data-acao="sep-pessoa" data-id="' + p.id + '" aria-pressed="' + (t.triado && atual === p.id) + '">' + avatar(p, 1) + esc(p.nome) + '</button>'; }).join('') + '</div>' +
       ((est.config.grupos || []).length ? '<div class="rot" style="margin:12px 0 6px">Dividir igualmente</div><div class="chips">' + est.config.grupos.map(function (g) { return '<button class="opc" data-acao="sep-grupo" data-id="' + g.id + '">' + esc(g.nome) + ' (' + g.membros.length + ')</button>'; }).join('') + '<button class="opc" data-acao="sep-dividir">Outra divisão</button></div>' : '') +
-      '<div class="chips" style="margin-top:12px"><button class="opc" data-acao="sep-contestar" style="background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)">Contestar compra</button></div>' + (t.contestacao ? '<div class="previa" style="margin-top:10px">Contestada em ' + R.fmtData(t.contestacao.data) + ' · ' + ST_CONT[t.contestacao.status][0] + '</div>' : '') +
+      '<div class="chips" style="margin-top:12px"><button class="opc" data-acao="sep-contestar" style="background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)">Contestar compra</button><button class="opc" data-acao="sep-excluir" style="background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)">Excluir</button></div>' + (t.contestacao ? '<div class="previa" style="margin-top:10px">Contestada em ' + R.fmtData(t.contestacao.data) + ' · ' + ST_CONT[t.contestacao.status][0] + '</div>' : '') +
       (t.divisao ? '<div class="previa" style="margin-top:10px">Dividida: ' + esc(C.descreverPessoas(est, t)) + '</div>' : '');
     var rod = '<button class="btn neu" data-acao="sep-ant"' + (sep.i ? '' : ' disabled') + '>‹ Anterior</button><span class="espaco"></span><button class="btn neu" data-acao="fechar">Fechar</button><button class="btn sec" data-acao="sep-prox">' + (sep.i < sep.ids.length - 1 ? 'Pular ›' : 'Concluir') + '</button>';
     abrirJanela(sep.titulo, corpo, rod);
@@ -1577,6 +1577,20 @@
       abrirSeparar(ids, 'Classificar compras'); if (id) { sep.i = Math.max(0, ids.indexOf(id)); desenharSeparar(); }
     },
     contestar: function (el) { abrirContestacao(el.getAttribute('data-id')); },
+    'sep-excluir': function () {
+      var t = C.porId(est.tx, sep.ids[sep.i]); if (!t) return;
+      var serie = t.grupo ? est.tx.filter(function (x) { return x.grupo === t.grupo; }) : [t];
+      var j = abrirJanela('Excluir', '<p style="margin-top:0">Excluir <b>' + esc(t.descricao || t.descOriginal) + '</b> (' + moeda(t.valor) + ')' + (serie.length > 1 ? ' e as outras ' + (serie.length - 1) + ' parcela(s) dela' : '') + '?</p><p class="mut" style="margin:0">Use para linhas que não são compra, como o total da fatura.</p>', '<button class="btn neu" data-acao="sep-voltar">Cancelar</button><button class="btn perigo" id="sep-ok-excluir">Excluir</button>');
+      $('#sep-ok-excluir', j).onclick = function () {
+        var ids = serie.map(function (x) { return x.id; });
+        est.tx = est.tx.filter(function (x) { return ids.indexOf(x.id) < 0; });
+        sep.ids = sep.ids.filter(function (id) { return ids.indexOf(id) < 0; });
+        salvar(); toast('Excluído');
+        if (!sep.ids.length) { fecharJanela(); render(); return; }
+        sep.i = Math.min(sep.i, sep.ids.length - 1); desenharSeparar();
+      };
+    },
+    'sep-voltar': function () { desenharSeparar(); },
     'sep-contestar': function () { var t = C.porId(est.tx, sep.ids[sep.i]); sepGuardarNome(t); salvar(); sep.continuar = true; abrirContestacao(t.id); },
     adiantar: function (el) { abrirAdiantar(el.getAttribute('data-grupo')); },
     relacao: function (el) { abrirRelacao(el.getAttribute('data-id')); },
