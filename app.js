@@ -154,40 +154,70 @@
         return self.puxar(true).then(function () { clearTimeout(limite); });
       }).catch(function (e) { clearTimeout(limite); console.error(e); self.status = 'erro'; render(); });
     },
-    puxar: function (primeira) {
+    /* base = último estado que este aparelho sabe que está no cofre (fica guardado no aparelho) */
+    lerBase: function () { try { var b = JSON.parse(localStorage.getItem('mf-sync-base-' + this.modo) || 'null'); return b && b.docs ? b : null; } catch (e) { return null; } },
+    gravarBase: function (meta, docs) { this.enviados = docs; this.baseMeta = meta; try { localStorage.setItem('mf-sync-base-' + this.modo, JSON.stringify({ meta: meta, docs: docs })); } catch (e) {} },
+    /* traz o que mudou no cofre e junta com o que mudou aqui (compra por compra): ninguém apaga o trabalho do outro aparelho */
+    puxar: function (primeira, forcar) {
       var self = this;
       return self.ref('meta').get().then(function (m) {
-        var meta = m.exists ? m.data() : null, local = +est.atualizadoEm || 0;
+        var meta = m.exists ? m.data() : null;
         if (!meta) { self.status = 'ok'; return self.enviarAgora(); }               // nuvem vazia: sobe o que tem aqui
-        self.metaVista = +meta.atualizadoEm || 0;
-        if (self.metaVista > local || (primeira && self.metaVista === local && !local)) {
-          var chaves = ['config'].concat(meta.chaves || []);
-          return Promise.all(chaves.map(function (k) { return self.ref(k).get(); })).then(function (snaps) {
-            var dados = {}, tx = [];
-            snaps.forEach(function (s, i) { if (s.exists) dados[chaves[i]] = s.data(); });
-            if (!dados.config) { self.status = 'ok'; return self.enviarAgora(); }
-            var cfg = JSON.parse(JSON.stringify(dados.config.config));
-            (cfg.cards || []).forEach(function (c) { if (c.img === '__nuvem__') c.img = dados['img-' + c.id] ? dados['img-' + c.id].img : ''; });
-            Object.keys(dados).forEach(function (k) { if (k.indexOf('tx-') === 0) tx = tx.concat(dados[k].tx || []); });
-            est.config = normalizar(cfg); est.tx = tx; est.atualizadoEm = self.metaVista;
-            self.enviados = {}; var d = self.docs(); Object.keys(d).forEach(function (k) { self.enviados[k] = JSON.stringify(d[k]); });
-            Armazem.gravar(); self.status = 'ok'; self.ultimo = new Date(); render();
-            if (!primeira) toast('Dados atualizados com o outro aparelho');
-          });
+        var base = self.lerBase(), remoto = +meta.atualizadoEm || 0;
+        self.metaVista = remoto;
+        if (base && base.meta === remoto && !forcar) {
+          self.enviados = base.docs; self.baseMeta = base.meta; self.status = 'ok'; self.ultimo = new Date();
+          var d0 = self.docs(), mud = Object.keys(d0).some(function (k) { return base.docs[k] !== JSON.stringify(d0[k]); }) || Object.keys(base.docs).some(function (k) { return !d0[k]; });
+          render(); return mud ? self.enviarAgora(true) : null;
         }
-        self.status = 'ok';
-        if (local > self.metaVista) return self.enviarAgora();
-        if (primeira) { var d2 = self.docs(); Object.keys(d2).forEach(function (k) { self.enviados[k] = JSON.stringify(d2[k]); }); }
-        self.ultimo = new Date(); render();
+        var chaves = ['config'].concat(meta.chaves || []);
+        return Promise.all(chaves.map(function (k) { return self.ref(k).get(); })).then(function (snaps) {
+          var R = {}; snaps.forEach(function (s, i) { if (s.exists) R[chaves[i]] = s.data(); });
+          if (!R.config) { self.status = 'ok'; return self.enviarAgora(true); }
+          var Rs = {}; Object.keys(R).forEach(function (k) { Rs[k] = JSON.stringify(R[k]); });
+          var L = self.docs(), Ls = {}; Object.keys(L).forEach(function (k) { Ls[k] = JSON.stringify(L[k]); });
+          var B = base ? base.docs : null;
+          function txDe(docs) { var o = {}; Object.keys(docs).forEach(function (k) { if (k.indexOf('tx-') === 0) { var d = typeof docs[k] === 'string' ? JSON.parse(docs[k]) : docs[k]; (d.tx || []).forEach(function (t) { o[t.id] = JSON.stringify(t); }); } }); return o; }
+          var cfgFinal, tx = [], mudouAqui = false;
+          if (!B) {   // aparelho sem histórico de sincronização: o cofre vale
+            cfgFinal = R.config.config;
+            Object.keys(R).forEach(function (k) { if (k.indexOf('tx-') === 0) tx = tx.concat(R[k].tx || []); });
+          } else {
+            var tb = txDe(B), tr = txDe(R), tl = {}; est.tx.forEach(function (t) { tl[t.id] = JSON.stringify(t); });
+            var ids = {}; [tb, tr, tl].forEach(function (o) { Object.keys(o).forEach(function (id) { ids[id] = 1; }); });
+            Object.keys(ids).forEach(function (id) {
+              var b = tb[id], r = tr[id], l = tl[id], v;
+              if (l === b) v = r; else if (r === b) { v = l; mudouAqui = true; } else { v = l != null ? l : r; mudouAqui = true; }
+              if (v != null) tx.push(JSON.parse(v));
+            });
+            var cb = B.config, cr = Rs.config, cl = Ls.config;
+            cfgFinal = JSON.parse(cl === cb ? cr : (cr === cb ? cl : cl)).config;
+            if (cl !== cb) mudouAqui = true;
+          }
+          var cfg = JSON.parse(JSON.stringify(cfgFinal));
+          (cfg.cards || []).forEach(function (c) { if (c.img === '__nuvem__') c.img = R['img-' + c.id] ? R['img-' + c.id].img : ''; });
+          est.config = normalizar(cfg); est.tx = tx; est.atualizadoEm = Math.max(+est.atualizadoEm || 0, remoto);
+          self.gravarBase(remoto, Rs);
+          Armazem.gravar(); self.status = 'ok'; self.ultimo = new Date(); render();
+          if (!primeira) toast('Dados atualizados com o outro aparelho');
+          if (mudouAqui) return self.enviarAgora(true);
+        });
       });
     },
     agendar: function () {
       var self = this; if (!self.base) return;
       clearTimeout(self.timer); self.timer = setTimeout(function () { self.enviarAgora(); }, 1500);
     },
-    enviarAgora: function () {
+    enviarAgora: function (jaConferiu) {
       var self = this; if (!self.base) return Promise.resolve();
       if (self.enviando) { self.pendente = true; return Promise.resolve(); }
+      if (!jaConferiu) {   // antes de gravar: se outro aparelho mexeu no cofre, junta primeiro
+        return self.ref('meta').get().then(function (m) {
+          var remoto = m.exists ? +m.data().atualizadoEm || 0 : null;
+          if (remoto != null && remoto !== self.baseMeta) return self.puxar(false);
+          return self.enviarAgora(true);
+        }).catch(function (e) { console.error(e); self.status = 'erro'; render(); });
+      }
       self.enviando = true; self.status = 'enviando';
       var docs = self.docs(), chaves = Object.keys(docs), mudou = chaves.filter(function (k) { return self.enviados[k] !== JSON.stringify(docs[k]); });
       var apagar = Object.keys(self.enviados).filter(function (k) { return !docs[k] && k !== 'meta'; });
@@ -196,8 +226,10 @@
       apagar.forEach(function (k) { p = p.then(function () { return self.ref(k).delete().then(function () { delete self.enviados[k]; }); }); });
       return p.then(function () {
         var at = est.atualizadoEm != null ? +est.atualizadoEm : Date.now(); est.atualizadoEm = at; // aparelho novo sem alterações sobe com 0: perde para quem já tem dados
+        at = Math.max(Date.now(), (self.baseMeta || 0) + 1); est.atualizadoEm = at;
         return self.ref('meta').set({ atualizadoEm: at, chaves: chaves.filter(function (k) { return k !== 'config'; }), versao: 1 });
       }).then(function () {
+        var envs = {}; Object.keys(docs).forEach(function (k) { envs[k] = JSON.stringify(docs[k]); }); self.gravarBase(est.atualizadoEm, envs);
         self.metaVista = est.atualizadoEm; self.status = 'ok'; self.ultimo = new Date(); Armazem.gravar();
       }).catch(function (e) {
         console.error(e); self.status = 'erro';
@@ -1657,12 +1689,17 @@
       if (!c.owner || !c.repo || !c.token) return toast('Preencha usuário, repositório e chave');
       toast('Conferindo o cofre…');
       GitHub.testar(c).then(function () {
-        GitHub.salvarCfg(c); Nuvem.modo = 'github'; Nuvem.base = 'github'; Nuvem.enviados = {}; Nuvem.status = 'iniciando'; render();
+        GitHub.salvarCfg(c); Nuvem.modo = 'github'; Nuvem.base = 'github'; Nuvem.enviados = {}; try { localStorage.removeItem('mf-sync-base-github'); } catch (e) {} Nuvem.status = 'iniciando'; render();
         return Nuvem.puxar(true).then(function () { toast('Cofre conectado'); render(); });
       }).catch(function (e) { toast(e.message || 'Não foi possível conectar'); });
     },
     'gh-desconectar': function () { confirmar('Desconectar cofre', 'Este aparelho deixa de sincronizar. Os dados continuam aqui e no cofre.', 'Desconectar', true, function () { GitHub.salvarCfg(null); location.reload(); }); },
     'ir-sync': function () { ui.aba = 'ajustes'; ui.ajAberto = 'sync'; render(); var d = document.querySelector('[data-aj="sync"] details'); if (d) d.open = true; },
+    'atualizar-app': function () {
+      toast('Atualizando…');
+      var fim = function () { var r = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration().then(function (g) { return g && g.update(); }).catch(function () {}) : Promise.resolve(); r.then(function () { setTimeout(function () { location.reload(); }, 300); }); };
+      if (Nuvem.base) Nuvem.puxar(false, true).then(fim, fim); else fim();
+    },
     'sync-agora': function () { if (!Nuvem.base) return toast(Nuvem.texto()); Nuvem.puxar(false).then(function () { return Nuvem.enviarAgora(); }).then(function () { toast(Nuvem.status === 'ok' ? 'Sincronizado' : Nuvem.texto()); }); },
     'reativar-pessoa': function (el) { var p = C.porId(est.config.pessoas, el.getAttribute('data-id')); delete p.arquivada; salvar(); ui.ajAberto = 'pessoas'; render(); toast(p.nome + ' voltou para as opções'); },
     'arquivar-pessoa': function (el) { var p = C.porId(est.config.pessoas, el.getAttribute('data-id')); p.arquivada = true; est.config.grupos.forEach(function (g) { g.membros = g.membros.filter(function (m) { return m !== p.id; }); }); salvar(); fecharJanela(); ui.ajAberto = 'pessoas'; render(); toast(p.nome + ' arquivada'); },
