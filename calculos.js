@@ -956,9 +956,39 @@
     return 'Outros';
   }
 
+  /* parcela que já tem série no app (às vezes com outro nome, ou dividida em duas pessoas) mas sem o mês desta fatura:
+     a parcela entra nessa série, com o nome e a pessoa de lá, e não cria parcelas futuras de novo */
+  function serieExistente(it, card, refFatura, estado, usadas) {
+    if (!estado || !it.parcelas || it.parcela < 1 || it.credito) return null;
+    var venc = mesVenc(estado, card.id, refFatura), ant = R.addMes(venc, -1), prox = R.addMes(venc, 1), grupos = {};
+    estado.tx.forEach(function (x) { if (x.cartaoId === card.id && x.tipo === 'despesa' && x.grupo && x.parcelas === it.parcelas && !x.estorno && !usadas[x.grupo]) (grupos[x.grupo] = grupos[x.grupo] || []).push(x); });
+    var series = Object.keys(grupos).map(function (g) { return grupos[g]; }).filter(function (l) {
+      if (l.some(function (x) { return mesRef(x, estado) === venc; })) return false;   // já tem este mês
+      return l.some(function (x) { var m = mesRef(x, estado); return (m === ant && x.parcela === it.parcela - 1) || (m === prox && x.parcela === it.parcela + 1); });
+    });
+    var molde = function (l) { return l.filter(function (x) { var m = mesRef(x, estado); return m === ant || m === prox; })[0]; };
+    var umaSo = series.filter(function (l) { return Math.abs(+l[0].valor - it.valor) <= 0.10; });
+    if (umaSo.length) return [molde(umaSo[0])];
+    var sig = function (l) { return l.map(function (x) { return x.parcela + '@' + mesRef(x, estado); }).sort().join(','); };
+    for (var i = 0; i < series.length; i++) for (var j = i + 1; j < series.length; j++)
+      if (sig(series[i]) === sig(series[j]) && Math.abs(+series[i][0].valor + +series[j][0].valor - it.valor) <= 0.10) return [molde(series[i]), molde(series[j])];
+    return null;
+  }
   function lancamentosDoExtrato(itens, card, refFatura, estado) {
-    var futuras = [];
+    var futuras = [], extras = [], usadas = {};
     var lista = itens.map(function (it) {
+      var ex = serieExistente(it, card, refFatura, estado, usadas);
+      if (ex) {
+        var feitos = ex.map(function (m) {
+          usadas[m.grupo] = true;
+          var n = Object.assign({}, m, { id: novoId(), parcela: it.parcela, data: m.semData ? R.addMes(mesVenc(estado, card.id, refFatura), -1) + '-01' : it.data, faturaRef: refFatura, importado: true, triado: true, descOriginal: it.descOriginal, serieExistente: true });
+          if (m.mesFatura) n.mesFatura = mesVenc(estado, card.id, refFatura);
+          delete n.futura; delete n.quitado; delete n.pago; delete n.adiantada; delete n.faturaOriginal;
+          return n;
+        });
+        extras = extras.concat(feitos.slice(1));
+        return feitos[0];
+      }
       var t = { id: novoId(), tipo: 'despesa', forma: 'cartao', cartaoId: card.id, data: it.data, valor: it.valor, descricao: nomeBonito(it.descOriginal) || 'Compra sem nome na fatura', descOriginal: it.descOriginal,
         categoria: estado ? sugerirCategoria(estado, it.descOriginal) : 'Outros', faturaRef: refFatura, importado: true };
       if (it.credito) t.estorno = true;
@@ -974,7 +1004,7 @@
       }
       return t;
     });
-    return lista.concat(futuras);
+    return lista.concat(extras, futuras);
   }
 
   /* Adiantar parcelas: as N últimas parcelas futuras da compra passam para a fatura "refDestino".

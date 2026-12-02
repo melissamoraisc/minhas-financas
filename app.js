@@ -1311,7 +1311,8 @@
   function propagarParcelas(t) {
     if (!t.grupo) return;
     est.tx.forEach(function (x) {
-      if (x === t || x.grupo !== t.grupo || x.planilha) return;
+      // todas as parcelas da mesma compra desta fatura em diante (as já pagas ficam como estão)
+      if (x === t || x.grupo !== t.grupo || x.quitado || C.mesRef(x, est) < C.mesRef(t, est)) return;
       x.categoria = t.categoria; x.descricao = t.descricao; x.triado = true;
       if (t.divisao) { x.divisao = C.dividirProporcional(x.valor, t.divisao, D.soma(t.divisao.map(function (d) { return d.valor; }))); delete x.pessoaId; }
       else { delete x.divisao; if (t.pessoaId) x.pessoaId = t.pessoaId; else delete x.pessoaId; }
