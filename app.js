@@ -315,8 +315,8 @@
   }
 
   /* ===================== CICLO DE TELA ===================== */
-  var ABAS = [['painel', 'Painel'], ['lancamentos', 'Lançamentos'], ['cartoes', 'Cartões'], ['devendo', 'Cobranças'], ['receitas', 'Entradas'], ['caixinhas', 'Reservas'], ['ajustes', 'Ajustes']];
-  var ICO_ABA = { devendo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 8v6M14 11h6"/></svg>', painel: ICO.painel, lancamentos: ICO.lanc, receitas: ICO.receitas, cartoes: ICO.cartoes, caixinhas: ICO.caixinhas, ajustes: ICO.ajustes };
+  var ABAS = [['painel', 'Painel'], ['lancamentos', 'Lançamentos'], ['cartoes', 'Cartões'], ['devendo', 'Cobranças'], ['eu', 'Eu'], ['receitas', 'Entradas'], ['caixinhas', 'Reservas'], ['ajustes', 'Ajustes']];
+  var ICO_ABA = { eu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>', devendo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 8v6M14 11h6"/></svg>', painel: ICO.painel, lancamentos: ICO.lanc, receitas: ICO.receitas, cartoes: ICO.cartoes, caixinhas: ICO.caixinhas, ajustes: ICO.ajustes };
 
   function render() {
     est.hoje = R.hoje();
@@ -338,7 +338,7 @@
     $('#btn-tema').innerHTML = document.documentElement.getAttribute('data-tema') === 'escuro' ? ICO.sol : ICO.lua;
     var html = '';
     if (!est.config.comecou && !est.tx.length && ui.aba === 'painel') html = telaComece();
-    else html = ({ painel: telaPainel, lancamentos: telaLancamentos, receitas: telaReceitas, devendo: telaDevendo, cartoes: telaCartoes, caixinhas: telaCaixinhas, ajustes: telaAjustes })[ui.aba]();
+    else html = ({ painel: telaPainel, lancamentos: telaLancamentos, receitas: telaReceitas, devendo: telaDevendo, eu: telaEu, cartoes: telaCartoes, caixinhas: telaCaixinhas, ajustes: telaAjustes })[ui.aba]();
     $('#conteudo').innerHTML = (est.config.exemplo ? '<div class="faixa"><span style="flex:1">Você está vendo <b>dados de exemplo</b> para conhecer o app.</span><button class="btn peq neu" data-acao="apagar-exemplo">Apagar e começar do zero</button></div>' : '') + html;
   }
 
@@ -491,6 +491,69 @@
     var info = C.dataTxt(t) + ' · ' + (c ? esc(c.nome) : FORMAS[t.forma] || '') + (t.parcelas ? ' · ' + t.parcela + '/' + t.parcelas : '') + (t.recorrente ? ' · mensal' : '');
     var pes = C.temOutros(t) ? ' · ' + esc(C.descreverPessoas(est, t)) : (t.importado && !t.triado ? ' · <span class="aviso">a separar</span>' : '');
     return '<li class="clicavel" data-acao="editar" data-id="' + t.id + '"><span class="ico-cat" style="background:' + k.cor + '22">' + k.ico + '</span><span class="t"><b>' + esc(t.descricao || t.categoria) + chipCont(t) + '</b><span>' + info + pes + '</span></span><span class="v ' + (t.tipo === 'receita' || t.estorno ? 'pos' : '') + '">' + (t.estorno ? '−' : '') + moeda(t.valor) + '</span></li>';
+  }
+
+
+  /* ===================== EU: minhas compras e minhas parcelas ===================== */
+  function minhaParte(t) { var v = 0; C.partesDe(t).forEach(function (q) { if (q.pessoaId === 'eu') v += q.valor; }); return Math.round(v * 100) / 100; }
+  function telaEu() {
+    var g = C.comprasDaPessoa(est, 'eu'), mes = ui.mes, lista = (g[mes] || []).slice();
+    var busca = (ui.euBusca || '').trim(), nb = C.normDesc(busca);
+    function bate(t) { return !busca || C.normDesc((t.descricao || '') + ' ' + (t.descOriginal || '') + ' ' + (t.categoria || '')).indexOf(nb) >= 0 || D.fmt(t.valor, true).indexOf(busca.replace(/^R\$\s?/, '')) >= 0; }
+    function li(t) {
+      var c = t.cartaoId ? card(t.cartaoId) : null, v = minhaParte(t), div = C.temOutros(t);
+      var info = C.dataTxt(t) + ' · ' + (c ? esc(c.nome) : FORMAS[t.forma] || '') + (div ? ' · dividida' : '');
+      return '<li class="clicavel" data-acao="editar" data-id="' + t.id + '"><span class="t"><b>' + esc(t.descricao || t.categoria) + (t.parcelas ? ' ' + t.parcela + '/' + t.parcelas : '') + '</b><span>' + info + '</span></span><span class="v' + (v < 0 ? ' pos' : '') + '">' + moeda(v) + '</span></li>';
+    }
+    function ordenar(l) { return l.sort(function (a, b) { return (b.data || '').localeCompare(a.data || ''); }); }
+    var tot = 0, porOnde = {};
+    lista.forEach(function (t) { var v = minhaParte(t); tot += v; var k = t.cartaoId ? (card(t.cartaoId) || {}).nome || 'Cartão' : FORMAS[t.forma] || 'Outros'; porOnde[k] = (porOnde[k] || 0) + v; });
+    var h = '<div class="grade"><section class="bloco c12"><h2>Meus gastos</h2><p class="sub">Só a minha parte, na fatura de ' + R.fmtMes(mes) + '</p><div class="grande">' + moeda(tot) + '</div>' +
+      (Object.keys(porOnde).length ? '<div class="chips" style="margin-top:10px">' + Object.keys(porOnde).sort().map(function (k) { return '<span class="chip">' + esc(k) + ' ' + moedaTxt(porOnde[k]) + '</span>'; }).join('') + '</div>' : '') + '</section>';
+    h += '<section class="bloco c12"><div class="busca" style="margin-bottom:8px">' + ICO.lupa + '<input class="inp" id="eu-busca" style="background:none;border:0;padding:0;height:38px" placeholder="Pesquisar compra pelo nome ou valor" value="' + esc(busca) + '"></div>';
+    var doMesF = lista.filter(bate);
+    h += '<h2 style="margin-top:4px">Minhas compras</h2>' + (doMesF.length ? '<ul class="lista">' + ordenar(doMesF).map(li).join('') + '</ul><p class="mut" style="font-size:13px">Toque na compra para mudar o nome, a pessoa ou excluir.</p>' : '<p class="mut">' + (busca ? 'Nada com esse nome nesta fatura.' : 'Nenhuma compra minha nesta fatura.') + '</p>');
+    if (busca) {
+      var ant = Object.keys(g).filter(function (r) { return r < mes; }).sort().reverse().map(function (r) { return { r: r, l: g[r].filter(bate) }; }).filter(function (x) { return x.l.length; });
+      if (ant.length) h += '<h2 style="margin-top:14px">Faturas anteriores</h2>' + ant.map(function (x) { return '<div class="rot" style="margin-top:10px">Fatura de ' + R.fmtMes(x.r) + '</div><ul class="lista">' + ordenar(x.l).map(li).join('') + '</ul>'; }).join('');
+    }
+    h += '</section>';
+    // parcelas: uma linha por compra parcelada, com a parcela desta fatura e o que ainda falta
+    var grupos = {};
+    est.tx.forEach(function (t) {
+      if (t.tipo !== 'despesa' || !t.parcelas || t.parcelas < 2 || !C.envolvePessoa(t, 'eu') || !bate(t)) return;
+      var k = t.grupo || t.id; (grupos[k] = grupos[k] || []).push(t);
+    });
+    var linhas = [], totFalta = 0, totMes = 0;
+    Object.keys(grupos).forEach(function (k) {
+      var l = grupos[k], doMes = l.filter(function (t) { return C.mesRef(t, est) === mes; }), depois = l.filter(function (t) { return C.mesRef(t, est) > mes; });
+      if (!doMes.length && !depois.length) return;
+      if (!doMes.length && !l.some(function (t) { return C.mesRef(t, est) < mes; })) return;   // ainda não começou
+      var base = doMes[0] || depois.sort(function (a, b) { return a.parcela - b.parcela; })[0];
+      var vMes = doMes.reduce(function (a, t) { return a + minhaParte(t); }, 0), vFalta = depois.reduce(function (a, t) { return a + minhaParte(t); }, 0);
+      var ult = l.reduce(function (a, t) { return Math.max(a, t.parcela || 0); }, 0);
+      var falta = Math.max(0, (base.parcelas || ult) - (doMes.length ? base.parcela : base.parcela - 1));
+      totFalta += vFalta; totMes += vMes;
+      linhas.push({ t: base, vMes: vMes, vFalta: vFalta, falta: falta, fim: l.reduce(function (a, t) { var r = C.mesRef(t, est); return r > a ? r : a; }, '') });
+    });
+    linhas.sort(function (a, b) { return (a.fim || '').localeCompare(b.fim || ''); });
+    h += '<section class="bloco c12"><h2>Minhas parcelas</h2><p class="sub">Compras parceladas na fatura de ' + R.fmtMes(mes) + ' · nesta fatura ' + moedaTxt(totMes) + ' · ainda faltam ' + moedaTxt(totFalta) + '</p>';
+    h += linhas.length ? '<ul class="lista">' + linhas.map(function (x) {
+      var t = x.t, c = t.cartaoId ? card(t.cartaoId) : null;
+      var info = (c ? esc(c.nome) : FORMAS[t.forma] || '') + ' · ' + (x.falta ? 'faltam ' + x.falta + ' · ' + moedaTxt(x.vFalta) : 'última parcela');
+      return '<li class="clicavel" data-acao="editar" data-id="' + t.id + '"><span class="t"><b>' + esc(t.descricao || t.categoria) + ' ' + t.parcela + '/' + t.parcelas + '</b><span>' + info + '</span></span><span class="v">' + moeda(x.vMes || minhaParte(t)) + '</span></li>';
+    }).join('') + '</ul>' : '<p class="mut">Nenhuma compra parcelada minha nesta fatura.</p>';
+    h += '</section>';
+    // próximos meses: o que já tenho de parcela em cada fatura depois desta
+    var futuros = Object.keys(g).filter(function (r) { return r > mes; }).sort().map(function (r) {
+      var l = g[r].filter(function (t) { return t.parcelas > 1 && bate(t); });
+      return { r: r, l: l, v: l.reduce(function (a, t) { return a + minhaParte(t); }, 0) };
+    }).filter(function (x) { return x.l.length; });
+    h += '<section class="bloco c12"><h2>Próximos meses</h2><p class="sub">Parcelas que já estão nas próximas faturas (só a minha parte). Toque no mês para ver.</p>';
+    h += futuros.length ? futuros.map(function (x) {
+      return '<details class="eu-mes"' + (busca ? ' open' : '') + '><summary style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;cursor:pointer;border-top:1px solid var(--line)"><b>Fatura de ' + R.fmtMes(x.r) + '</b><span>' + moeda(x.v) + '</span></summary><ul class="lista">' + ordenar(x.l).map(li).join('') + '</ul></details>';
+    }).join('') : '<p class="mut">Nenhuma parcela nas próximas faturas.</p>';
+    return h + '</section></div>';
   }
 
   /* ===================== LANÇAMENTOS ===================== */
@@ -1852,6 +1915,7 @@
     });
     document.addEventListener('input', function (e) {
       if (e.target.id === 'pes-busca' && ui.pesMes) { ui.pesMes.busca = e.target.value; var p3 = e.target.selectionStart; verPessoa(ui.pesMes.id); var b3 = $('#pes-busca'); if (b3) { b3.focus(); b3.setSelectionRange(p3, p3); } return; }
+      if (e.target.id === 'eu-busca') { ui.euBusca = e.target.value; var p4 = e.target.selectionStart; render(); var b4 = $('#eu-busca'); if (b4) { b4.focus(); b4.setSelectionRange(p4, p4); } return; }
       if (e.target.id === 'busca') { ui.busca = e.target.value; var pos = e.target.selectionStart; render(); var b = $('#busca'); b.focus(); b.setSelectionRange(pos, pos); }
       if (e.target.id === 'busca-cartao') { ui.buscaCartao = e.target.value; var p2 = e.target.selectionStart; render(); var b2 = $('#busca-cartao'); b2.focus(); b2.setSelectionRange(p2, p2); }
     });
